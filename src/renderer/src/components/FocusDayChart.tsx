@@ -38,7 +38,7 @@ export default function FocusDayChart({ metrics, loading }: { metrics: FocusDash
   const ticks = [0, 0.25, 0.5, 0.75, 1]
 
   return (
-    <div className="space-y-4" role="img" aria-label={`Hourly focus chart: ${formatDuration(totalSeconds)} focused today`}>
+    <div className="space-y-4" role="group" aria-label={`Hourly focus chart: ${formatDuration(totalSeconds)} focused today`}>
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 text-muted-foreground"><span className="h-2 w-2 rounded-full bg-primary" />Focus minutes</div>
         <div className="flex items-center gap-4 text-muted-foreground"><span><strong className="font-semibold text-foreground">{formatDuration(totalSeconds)}</strong> total</span><span>Peak <strong className="font-semibold text-foreground">{hasFocus ? formatHour(peak.hour) : '—'}</strong></span></div>
@@ -67,6 +67,7 @@ export default function FocusDayChart({ metrics, loading }: { metrics: FocusDash
           })}
           {!hasFocus && <text x={chart.width / 2} y="126" textAnchor="middle" fill="var(--muted-foreground)" fontSize="13" fontWeight="600">No focus recorded today</text>}
         </svg>}
+      {!loading && <details className="rounded-lg border border-border/60 px-3 py-2 text-xs"><summary className="cursor-pointer font-medium text-muted-foreground outline-none focus-visible:text-foreground">View hourly values</summary><ul className="mt-2 grid max-h-36 grid-cols-2 gap-x-6 gap-y-1 overflow-y-auto border-t border-border/60 pt-2 sm:grid-cols-3">{buckets.map((bucket) => <li key={bucket.hour} className="flex justify-between gap-3 text-muted-foreground"><span>{formatHour(bucket.hour)}</span><span className="font-medium tabular-nums text-foreground">{formatDuration(bucket.seconds)}</span></li>)}</ul></details>}
       <div className="grid grid-cols-3 gap-2 border-t border-border/60 pt-3 text-xs">
         <div><div className="text-muted-foreground">Focused today</div><div className="mt-1 font-semibold text-foreground">{formatDuration(totalSeconds)}</div></div>
         <div><div className="text-muted-foreground">Active hours</div><div className="mt-1 font-semibold text-foreground">{buckets.filter((bucket) => bucket.seconds > 0).length}</div></div>

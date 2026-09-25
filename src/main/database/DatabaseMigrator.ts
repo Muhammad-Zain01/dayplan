@@ -57,6 +57,28 @@ export class DatabaseMigrator {
     }
 
     if (startingVersion < 3) this.migrateWorkspaces(startingVersion)
+    if (startingVersion < 4) this.migrateTaskTemplates()
+  }
+
+  private migrateTaskTemplates(): void {
+    const database = this.databaseService.database
+    const migration = database.transaction(() => {
+      database.exec(`
+        CREATE TABLE task_templates (
+          id TEXT PRIMARY KEY,
+          workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+          name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
+          tasks_json TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX task_templates_workspace_updated
+          ON task_templates(workspace_id, updated_at DESC);
+      `)
+      database.prepare('INSERT INTO schema_migrations(version, applied_at) VALUES (4, ?)')
+        .run(new Date().toISOString())
+    })
+    migration.immediate()
   }
 
   private migrateWorkspaces(startingVersion: number): void {

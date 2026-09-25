@@ -52,6 +52,15 @@ export class TaskApplicationService {
     return this.todoistApiClient.updateTask(workspaceId, taskId, patch)
   }
 
+  async reorderTask(workspaceId: string, taskId: string, position: number): Promise<TodoistTask> {
+    this.validateWorkspaceId(workspaceId)
+    this.validateTaskId(taskId)
+    if (!Number.isInteger(position) || position < 1 || position > 2147483647) {
+      throw new Error('Task order must be a valid Todoist position.')
+    }
+    return this.todoistApiClient.reorderTask(workspaceId, taskId, position)
+  }
+
   async completeTask(workspaceId: string, taskId: string): Promise<{ completed: true }> {
     this.validateWorkspaceId(workspaceId)
     this.validateTaskId(taskId)

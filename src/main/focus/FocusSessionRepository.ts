@@ -196,7 +196,7 @@ export class FocusSessionRepository {
     return { session: this.getSession(session.id), completedDuringDowntime: false }
   }
 
-  getDashboardMetrics(workspaceId: string, days: 7 | 30, now: Date): FocusDashboardMetrics {
+  getDashboardMetrics(workspaceId: string, days: 7 | 30 | 90, now: Date): FocusDashboardMetrics {
     const firstDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1)
     const dayTotals = new Map<string, number>()
     for (let offset = 0; offset < days; offset += 1) {

@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import {
-  CalendarDays, Check, CheckCircle2, CircleHelp, Clock3,
-  Bell, ChevronDown, Coffee, FolderKanban, LayoutDashboard, ListTodo, LoaderCircle, LogOut, Moon, Monitor, Pause, Play, Plus, RotateCcw, Search, Settings2,
+  BarChart3, CalendarDays, Check, CheckCircle2, CircleHelp, Clock3,
+  ArrowRight, Bell, ChevronDown, Coffee, FolderKanban, LayoutDashboard, ListChecks, ListTodo, LoaderCircle, LogOut, Moon, Monitor, Pause, Play, Plus, RotateCcw, Search, Settings2,
   Server, ShieldCheck, Sun, Target, Timer, TriangleAlert, UserRound, Wrench,
 } from 'lucide-react'
-import { DEFAULT_FOCUS_TIMER_PREFERENCES, FOCUS_TIMER_DURATION_LIMITS, type AppearanceMode, type AppSection, type DashboardMetrics, type FocusDashboardMetrics, type FocusTimerPreferences, type FocusTimerSnapshot, type McpHttpStatus, type TaskDraft, type TaskPatch, type TodoistTask, type WorkspaceSetupStatus, type WorkspaceSummary } from '../../shared/domain'
+import { DEFAULT_FOCUS_TIMER_PREFERENCES, FOCUS_TIMER_DURATION_LIMITS, type AppearanceMode, type AppSection, type DashboardMetrics, type FocusDashboardMetrics, type FocusTimerPreferences, type FocusTimerSnapshot, type McpHttpStatus, type TaskDraft, type TaskPatch, type TodoistProject, type TodoistTask, type WorkspaceSetupStatus, type WorkspaceSummary } from '../../shared/domain'
 import dayplanLogoDark from '../../../assets/branding/dayplan-logo-dark.svg'
 import dayplanLogoLight from '../../../assets/branding/dayplan-logo-light.svg'
 import dayplanMarkDark from '../../../assets/branding/dayplan-mark-dark.svg'
@@ -13,11 +16,13 @@ import { TaskComposer } from './components/TaskComposer'
 import { DatePicker } from './components/DatePicker'
 import DashboardCompletionChart from './components/DashboardCompletionChart'
 import DashboardFocusChart from './components/DashboardFocusChart'
+import { ActiveTaskMix, CompletionWeekdayChart } from './components/DashboardAnalytics'
 import FocusDayChart from './components/FocusDayChart'
 import { FocusTimerSettingsDialog } from './components/FocusTimerSettingsDialog'
 import { TaskRow } from './components/TaskRow'
 import { ToolsPage } from './modules/tools/ToolsPage'
 import { ProductivityToolRegistry } from './modules/tools/ProductivityToolRegistry'
+import { TaskTemplateToolView } from './modules/tools/TaskTemplateToolView'
 import { Badge } from './components/ui/badge'
 import { Button } from './components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from './components/ui/card'
@@ -30,11 +35,19 @@ const navigation: Array<{ id: AppSection; label: string; icon: typeof LayoutDash
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { id: 'today', label: 'Today', icon: CalendarDays },
   { id: 'tasks', label: 'Tasks', icon: ListTodo },
+  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'focus', label: 'Focus', icon: Timer },
   { id: 'tools', label: 'Tools', icon: Wrench },
 ]
 
-const productivityToolRegistry = new ProductivityToolRegistry()
+const productivityToolRegistry = new ProductivityToolRegistry([{
+  id: 'task-templates',
+  name: 'Task templates',
+  description: 'Save a task list and create it again in Todoist with one action.',
+  category: 'planning',
+  icon: ListChecks,
+  View: TaskTemplateToolView,
+}])
 
 const todayKey = (): string => {
   const now = new Date()
@@ -46,6 +59,10 @@ const dateKeyOffset = (days: number): string => {
   date.setDate(date.getDate() + days)
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
+
+const refreshTime = (value: string | undefined): string => value && Number.isFinite(new Date(value).getTime())
+  ? new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(new Date(value))
+  : 'not refreshed yet'
 
 export default function App() {
   const [appReady, setAppReady] = useState(false)
@@ -59,6 +76,7 @@ export default function App() {
   const [section, setSection] = useState<AppSection>('dashboard')
   const [configured, setConfigured] = useState(false)
   const [tasks, setTasks] = useState<TodoistTask[]>([])
+  const [projects, setProjects] = useState<TodoistProject[]>([])
   const [metrics, setMetrics] = useState<DashboardMetrics | null>(null)
   const [focusMetrics, setFocusMetrics] = useState<FocusDashboardMetrics | null>(null)
   const timerIsRunning = useRef(false)
@@ -73,7 +91,7 @@ export default function App() {
   const [search, setSearch] = useState('')
 
   const refreshFocusMetrics = useCallback(async (): Promise<void> => {
-    setFocusMetrics(await window.dayplan.getFocusDashboardMetrics(30))
+    setFocusMetrics(await window.dayplan.getFocusDashboardMetrics(90))
   }, [])
 
   useEffect(() => {
@@ -132,15 +150,17 @@ export default function App() {
     setLoading(true)
     setError(null)
     try {
-      setFocusMetrics(await window.dayplan.getFocusDashboardMetrics(30))
+      setFocusMetrics(await window.dayplan.getFocusDashboardMetrics(90))
       const status = await window.dayplan.getTodoistStatus()
       setConfigured(status.configured)
       if (!status.configured) {
         setMetrics(null)
         setTasks([])
+        setProjects([])
         return
       }
-      if (target === 'dashboard') setMetrics(await window.dayplan.getDashboardMetrics())
+      if (target === 'dashboard' || target === 'today' || target === 'tasks') setProjects(await window.dayplan.listProjects())
+      if (target === 'dashboard' || target === 'analytics') setMetrics(await window.dayplan.getDashboardMetrics())
       if (target === 'today') {
         if (showCompletedToday) {
           const now = new Date()
@@ -184,7 +204,7 @@ export default function App() {
   useEffect(() => {
     const handleNavigate = (event: Event): void => {
       const target = (event as CustomEvent<AppSection>).detail
-      if (target === 'dashboard' || target === 'today' || target === 'tasks' || target === 'focus' || target === 'tools' || target === 'settings') navigate(target)
+      if (target === 'dashboard' || target === 'today' || target === 'tasks' || target === 'analytics' || target === 'focus' || target === 'tools' || target === 'settings') navigate(target)
     }
     window.addEventListener('dayplan:navigate', handleNavigate)
     return () => window.removeEventListener('dayplan:navigate', handleNavigate)
@@ -210,6 +230,11 @@ export default function App() {
     await refresh(section)
   }
 
+  async function reorderTask(taskId: string, position: number): Promise<void> {
+    await window.dayplan.reorderTask(taskId, position)
+    await refresh(section)
+  }
+
   async function completeTask(task: TodoistTask): Promise<void> {
     await window.dayplan.completeTask(task.id)
     await refresh(section)
@@ -231,6 +256,7 @@ export default function App() {
     if (workspaceId === activeWorkspace?.id) return
     setLoading(true)
     setTasks([])
+    setProjects([])
     setMetrics(null)
     setFocusMetrics(null)
     setError(null)
@@ -327,6 +353,7 @@ export default function App() {
           </div>
         </div>
 
+        <div className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-sidebar-muted max-[760px]:hidden">Workspace</div>
         <nav className="grid gap-1" aria-label="Main navigation">
           {navigation.map((item) => {
             const Icon = item.icon
@@ -345,7 +372,7 @@ export default function App() {
             <PopoverTrigger asChild>
               <button type="button" title="Profile and workspace switcher" aria-label="Open profile and workspace switcher" className="flex w-full items-center gap-3 rounded-xl px-2 pt-1 text-left transition hover:bg-sidebar-hover max-[760px]:justify-center max-[760px]:px-0">
                 <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#dbe8e6] text-xs font-semibold text-[#386d68] dark:bg-[#293736] dark:text-[#b5d0c9]">{ownerName.slice(0, 1).toLocaleUpperCase() || 'O'}</div>
-                <div className="min-w-0 flex-1 max-[760px]:hidden"><div className="truncate text-xs font-medium">{ownerName || 'Your profile'}</div><div className="flex items-center gap-1 truncate text-[10px] text-sidebar-muted"><span className="truncate">{activeWorkspace?.name ?? 'Workspace'}</span><span className="rounded-full bg-sidebar-active px-1.5 py-0.5 text-[9px]">Personal</span></div></div>
+                <div className="min-w-0 flex-1 max-[760px]:hidden"><div className="truncate text-xs font-medium">{ownerName || 'Your profile'}</div><div className="truncate text-[10px] text-sidebar-muted">{activeWorkspace?.name ?? 'Workspace'}</div></div>
                 <ChevronDown size={15} className="shrink-0 text-sidebar-muted max-[760px]:hidden" />
               </button>
             </PopoverTrigger>
@@ -362,7 +389,13 @@ export default function App() {
         <div className="mx-auto w-full max-w-[1440px] px-8 py-8 max-[760px]:px-4 max-[760px]:py-5">
           {deviceTimer && (deviceTimer.status === 'running' || deviceTimer.status === 'paused') && deviceTimer.workspaceId !== activeWorkspace?.id && <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm"><span className="flex items-center gap-2"><Timer size={16} className="text-primary" />{deviceTimer.kind === 'break' ? 'Break' : 'Focus'} · {deviceTimer.status === 'running' ? `${formatTimerClock(deviceTimer.remainingSeconds)} remaining` : 'Paused'} in <strong>{workspaces.find((workspace) => workspace.id === deviceTimer.workspaceId)?.name ?? 'another workspace'}</strong>.</span><Button size="sm" variant="outline" onClick={() => deviceTimer.workspaceId && void changeWorkspace(deviceTimer.workspaceId)}>Switch to timer workspace</Button></div>}
           {error && <div role="alert" className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300"><span className="flex items-center gap-2"><TriangleAlert size={16} />{error}</span><Button size="sm" variant="outline" onClick={() => void refresh(section)}>Try again</Button></div>}
-          {!configured && section !== 'settings' && section !== 'focus' && section !== 'tools' ? <ConnectTodoist onOpenSettings={() => navigate('settings')} /> : section === 'dashboard' ? <DashboardPage metrics={metrics} focusMetrics={focusMetrics} loading={loading} ownerName={ownerName} onCreate={openCreateTask} onOpenFocus={() => navigate('focus')} onEdit={openEditTask} onComplete={completeTask} onReopen={reopenTask} onDelete={deleteTask} /> : section === 'focus' ? <FocusTimerPage metrics={focusMetrics} onMetricsRefresh={refreshFocusMetrics} /> : section === 'tools' ? <ToolsPage registry={productivityToolRegistry} /> : section === 'settings' && activeWorkspace ? <SettingsPage configured={configured} appearance={appearance} onAppearanceChange={setAppearance} ownerName={ownerName} activeWorkspace={activeWorkspace} workspaces={workspaces} onOwnerNameSave={saveOwnerName} onWorkspaceRename={renameActiveWorkspace} onWorkspaceArchive={handleWorkspaceArchived} onWorkspaceRestore={restoreWorkspace} onCreateWorkspace={() => setWorkspaceCreateOpen(true)} onSaved={() => { setSection('dashboard'); void refresh('dashboard') }} onRemoved={() => { setConfigured(false); setSection('settings') }} /> : <TaskPage section={section} tasks={visibleTasks} loading={loading} search={search} showCompleted={section === 'today' ? showCompletedToday : showCompletedTasks} taskDateFilter={taskDateFilter} onTaskDateChange={setTaskDateFilter} onShowCompleted={section === 'today' ? setShowCompletedToday : setShowCompletedTasks} onSearch={setSearch} onCreate={openCreateTask} onEdit={openEditTask} onComplete={completeTask} onReopen={reopenTask} onDelete={deleteTask} />}
+          {!configured && section !== 'settings' && section !== 'focus' && section !== 'tools' ? <ConnectTodoist onOpenSettings={() => navigate('settings')} />
+            : section === 'dashboard' ? <DashboardPage metrics={metrics} focusMetrics={focusMetrics} loading={loading} ownerName={ownerName} projects={projects} onCreate={openCreateTask} onOpenFocus={() => navigate('focus')} onOpenAnalytics={() => navigate('analytics')} onEdit={openEditTask} onComplete={completeTask} onReopen={reopenTask} onDelete={deleteTask} />
+              : section === 'analytics' ? <AnalyticsPage metrics={metrics} focusMetrics={focusMetrics} loading={loading} onOpenFocus={() => navigate('focus')} />
+                : section === 'focus' ? <FocusTimerPage metrics={focusMetrics} onMetricsRefresh={refreshFocusMetrics} />
+                  : section === 'tools' ? <ToolsPage key={activeWorkspace?.id} registry={productivityToolRegistry} connected={configured} />
+                    : section === 'settings' && activeWorkspace ? <SettingsPage configured={configured} appearance={appearance} onAppearanceChange={setAppearance} ownerName={ownerName} activeWorkspace={activeWorkspace} workspaces={workspaces} onOwnerNameSave={saveOwnerName} onWorkspaceRename={renameActiveWorkspace} onWorkspaceArchive={handleWorkspaceArchived} onWorkspaceRestore={restoreWorkspace} onCreateWorkspace={() => setWorkspaceCreateOpen(true)} onSaved={() => { setSection('dashboard'); void refresh('dashboard') }} onRemoved={() => { setConfigured(false); setSection('settings') }} />
+                      : <TaskPage section={section} tasks={visibleTasks} projects={projects} loading={loading} search={search} showCompleted={section === 'today' ? showCompletedToday : showCompletedTasks} taskDateFilter={taskDateFilter} onTaskDateChange={setTaskDateFilter} onShowCompleted={section === 'today' ? setShowCompletedToday : setShowCompletedTasks} onSearch={setSearch} onCreate={openCreateTask} onEdit={openEditTask} onComplete={completeTask} onReopen={reopenTask} onDelete={deleteTask} onReorder={reorderTask} />}
         </div>
       </main>
 
@@ -373,66 +406,59 @@ export default function App() {
 }
 
 function PageHeading({ title, description, eyebrow }: { title: string; description: string; eyebrow: string }) {
-  return <div className="mb-7"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">{eyebrow}</div><h1 className="text-[28px] font-semibold tracking-[-0.04em] sm:text-[32px]">{title}</h1><p className="mt-1.5 text-sm text-muted-foreground">{description}</p></div>
+  return <div className="mb-6"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-primary">{eyebrow}</div><h1 className="text-[30px] font-semibold tracking-[-0.05em] sm:text-[36px]">{title}</h1><p className="mt-1.5 text-sm leading-6 text-muted-foreground">{description}</p></div>
 }
 
-function DashboardPage({ metrics, focusMetrics, loading, ownerName, onCreate, onOpenFocus, onEdit, onComplete, onReopen, onDelete }: {
-  metrics: DashboardMetrics | null; focusMetrics: FocusDashboardMetrics | null; loading: boolean; ownerName: string; onCreate: () => void; onOpenFocus: () => void; onEdit: (task: TodoistTask) => void
+function DashboardPage({ metrics, focusMetrics, loading, ownerName, projects, onCreate, onOpenFocus, onOpenAnalytics, onEdit, onComplete, onReopen, onDelete }: {
+  metrics: DashboardMetrics | null; focusMetrics: FocusDashboardMetrics | null; loading: boolean; ownerName: string; projects: TodoistProject[]; onCreate: () => void; onOpenFocus: () => void; onOpenAnalytics: () => void; onEdit: (task: TodoistTask) => void
   onComplete: (task: TodoistTask) => Promise<void>; onReopen: (task: TodoistTask) => Promise<void>; onDelete: (task: TodoistTask) => Promise<void>
 }) {
-  const [completionRange, setCompletionRange] = useState<7 | 30>(7)
-  const [focusRange, setFocusRange] = useState<7 | 30>(7)
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
   const dateText = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date())
-
   return <>
-    <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-      <div><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">{dateText}</div><h1 className="text-[28px] font-semibold tracking-[-0.04em] sm:text-[34px]">{greeting}{ownerName ? `, ${ownerName}` : ''} <span className="inline-block origin-bottom-right animate-wave">✦</span></h1><p className="mt-1.5 text-sm text-muted-foreground">Make today feel a little more manageable.</p></div>
-      <Button onClick={onCreate}><Plus size={16} />Plan a task</Button>
+    <div className="dashboard-hero mb-5 flex flex-wrap items-end justify-between gap-5 rounded-[24px] p-6 sm:p-8">
+      <div><div className="text-xs font-semibold text-primary/90">{dateText}</div><h1 className="mt-3 text-[30px] font-semibold tracking-[-0.055em] sm:text-[38px]">{greeting}{ownerName ? ', ' + ownerName : ''}.</h1><p className="mt-2 text-sm text-muted-foreground">A clear view of what needs your attention.</p></div>
+      <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={onOpenAnalytics}><BarChart3 size={16} />View analytics</Button><Button onClick={onCreate}><Plus size={16} />Add task</Button></div>
     </div>
-
-    <div className="grid grid-cols-2 gap-3 xl:grid-cols-5">
-      <MetricCard title="Open tasks" value={metrics?.openTasks} caption="Across your Todoist projects" icon={ListTodo} tint="blue" loading={loading} />
-      <MetricCard title="Due today" value={metrics?.dueToday} caption="A clear focus for today" icon={Target} tint="violet" loading={loading} />
-      <MetricCard title="Overdue" value={metrics?.overdue} caption="Ready for a quick review" icon={Clock3} tint="amber" loading={loading} />
-      <MetricCard title="Completed today" value={metrics?.completedToday} caption="Small steps add up" icon={CheckCircle2} tint="green" loading={loading} />
-      <DashboardFocusCard todaySeconds={focusMetrics?.todaySeconds ?? 0} />
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <MetricCard title="Open tasks" value={metrics?.openTasks} caption="Across Todoist" icon={ListTodo} tint="blue" loading={loading} />
+      <MetricCard title="Due today" value={metrics?.dueToday} caption="Scheduled for today" icon={Target} tint="violet" loading={loading} />
+      <MetricCard title="Overdue" value={metrics?.overdue} caption="Needs a look" icon={Clock3} tint="amber" loading={loading} />
+      <MetricCard title="Completed today" value={metrics?.completedToday} caption="Finished today" icon={CheckCircle2} tint="green" loading={loading} />
     </div>
-
-    <div className="mt-5 grid items-stretch gap-5 xl:grid-cols-[minmax(0,7fr)_minmax(0,3fr)]">
-      <Card className="h-full">
-        <CardHeader className="flex-row items-start justify-between gap-3"><div><CardTitle>{completionRange === 7 ? 'Weekly rhythm' : 'Monthly rhythm'}</CardTitle><p className="mt-1 text-xs text-muted-foreground">Tasks completed in the last {completionRange} days</p></div><div role="group" aria-label="Completion chart date range" className="inline-flex shrink-0 rounded-lg border border-border bg-muted/45 p-0.5">{([7, 30] as const).map((days) => <button key={days} type="button" aria-pressed={completionRange === days} onClick={() => setCompletionRange(days)} className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-colors ${completionRange === days ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{days} days</button>)}</div></CardHeader>
-        <CardContent>
-          <DashboardCompletionChart metrics={metrics} loading={loading} days={completionRange} />
-          <div className="flex items-center gap-2 border-t border-border/60 pt-3 text-[11px] text-muted-foreground"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />Completion history comes directly from Todoist.</div>
-        </CardContent>
-      </Card>
-
-      <Card className="h-full">
-        <CardHeader><div><CardTitle>Coming up</CardTitle><p className="mt-1 text-xs text-muted-foreground">Your next few dated tasks</p></div><button className="text-xs font-medium text-primary hover:underline" onClick={() => window.dispatchEvent(new CustomEvent('dayplan:navigate', { detail: 'tasks' }))}>View all</button></CardHeader>
-        <CardContent>
-          {loading ? <div className="flex justify-center py-12"><LoaderCircle className="animate-spin text-muted-foreground" size={18} /></div> : metrics?.upcoming.length ? <div className="-mx-2">{metrics.upcoming.slice(0, 3).map((task) => <TaskRow key={task.id} task={task} onComplete={onComplete} onReopen={onReopen} onEdit={onEdit} onDelete={onDelete} />)}</div> : <EmptyState icon={CalendarDays} title="Nothing on the horizon" description="Add a due date to a task and it will show up here." action={onCreate} />}
-        </CardContent>
-      </Card>
-    </div>
-    <div className="mt-5 grid items-stretch gap-5 xl:grid-cols-2">
-      <Card className="h-full">
-        <CardHeader className="flex-row items-start justify-between gap-3">
-          <div><CardTitle>Focus history</CardTitle><p className="mt-1 text-xs text-muted-foreground">Time spent in focus sessions over the last {focusRange} days</p></div>
-          <div className="flex shrink-0 items-center gap-2">
-            <div role="group" aria-label="Focus chart date range" className="inline-flex rounded-lg border border-border bg-muted/45 p-0.5">{([7, 30] as const).map((days) => <button key={days} type="button" aria-pressed={focusRange === days} onClick={() => setFocusRange(days)} className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-colors ${focusRange === days ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{days} days</button>)}</div>
-            <Button size="sm" variant="outline" onClick={onOpenFocus}><Timer size={14} />Focus</Button>
-          </div>
-        </CardHeader>
-        <CardContent><DashboardFocusChart metrics={focusMetrics} loading={loading && !focusMetrics} days={focusRange} /></CardContent>
-      </Card>
-      <Card className="h-full">
-        <CardHeader><div><CardTitle>Today by hour</CardTitle><p className="mt-1 text-xs text-muted-foreground">Focus time across the whole day</p></div></CardHeader>
-        <CardContent><FocusDayChart metrics={focusMetrics} loading={loading && !focusMetrics} /></CardContent>
-      </Card>
+    <div className="mt-5 grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(300px,0.7fr)]">
+      <Card><CardHeader><div><CardTitle>Coming up</CardTitle><p className="mt-1 text-xs text-muted-foreground">Your next dated tasks</p></div><Button size="sm" variant="ghost" onClick={() => window.dispatchEvent(new CustomEvent('dayplan:navigate', { detail: 'tasks' }))}>All tasks <ArrowRight size={14} /></Button></CardHeader><CardContent>{loading ? <div className="flex justify-center py-12"><LoaderCircle className="animate-spin text-muted-foreground" size={18} /></div> : metrics?.upcoming.length ? <div className="-mx-2 divide-y divide-border/60">{metrics.upcoming.slice(0, 4).map((task) => <TaskRow key={task.id} task={task} projectName={projects.find((project) => project.id === task.project_id)?.name} onComplete={onComplete} onReopen={onReopen} onEdit={onEdit} onDelete={onDelete} />)}</div> : <EmptyState icon={CalendarDays} title="Nothing on the horizon" description="Add a due date to a task and it will appear here." action={onCreate} />}</CardContent></Card>
+      <div className="grid content-start gap-4"><DashboardFocusCard todaySeconds={focusMetrics?.todaySeconds ?? 0} /><Card className="bg-accent/50"><CardContent className="p-5"><span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary"><BarChart3 size={18} /></span><h2 className="mt-4 text-sm font-semibold">See how you are doing</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">Explore completed tasks, focus time, and your current workload.</p><Button className="mt-4" size="sm" variant="outline" onClick={onOpenAnalytics}>Open analytics <ArrowRight size={14} /></Button></CardContent></Card><Button size="sm" variant="ghost" className="justify-start" onClick={onOpenFocus}><Timer size={15} />Go to Focus</Button></div>
     </div>
   </>
+}
+
+function AnalyticsPage({ metrics, focusMetrics, loading, onOpenFocus }: { metrics: DashboardMetrics | null; focusMetrics: FocusDashboardMetrics | null; loading: boolean; onOpenFocus: () => void }) {
+  const [completionRange, setCompletionRange] = useState<7 | 30 | 90>(30)
+  const [focusRange, setFocusRange] = useState<7 | 30 | 90>(30)
+  const lastWeek = dateKeyOffset(-6)
+  const completedThisWeek = metrics?.recentCompletions.filter((day) => day.date >= lastWeek).reduce((sum, day) => sum + day.count, 0) ?? 0
+  return <>
+    <PageHeading eyebrow="Progress" title="Analytics" description="See what you finish, where your time goes, and what remains." />
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <MetricCard title="Last 7 days" value={completedThisWeek} caption="Tasks completed" icon={CheckCircle2} tint="green" loading={loading} />
+      <MetricCard title="Focus today" value={formatFocusDuration(focusMetrics?.todaySeconds ?? 0)} caption="Active focus time" icon={Timer} tint="teal" loading={loading} />
+      <MetricCard title="Open tasks" value={metrics?.openTasks} caption="Current workload" icon={ListTodo} tint="blue" loading={loading} />
+      <MetricCard title="Overdue" value={metrics?.overdue} caption="Needs attention" icon={Clock3} tint="amber" loading={loading} />
+    </div>
+    <div className="mt-5 grid gap-4 xl:grid-cols-2">
+      <Card><CardHeader className="flex-wrap"><div><CardTitle>Task completion</CardTitle><p className="mt-1 text-xs text-muted-foreground">Completed tasks by day</p></div><RangeSwitch label="Completion range" value={completionRange} onChange={setCompletionRange} /></CardHeader><CardContent><DashboardCompletionChart metrics={metrics} loading={loading} days={completionRange} /><p className="mt-3 border-t border-border pt-3 text-[11px] text-muted-foreground">Todoist completion history · updated {refreshTime(metrics?.refreshedAt)}</p></CardContent></Card>
+      <Card><CardHeader className="flex-wrap"><div><CardTitle>Focus history</CardTitle><p className="mt-1 text-xs text-muted-foreground">Time spent focused by day</p></div><RangeSwitch label="Focus range" value={focusRange} onChange={setFocusRange} /></CardHeader><CardContent><DashboardFocusChart metrics={focusMetrics} loading={loading && !focusMetrics} days={focusRange} /><div className="mt-3 flex flex-wrap justify-between gap-2 border-t border-border pt-3 text-[11px] text-muted-foreground"><span>Paused time and breaks excluded.</span><button type="button" className="font-medium text-primary hover:underline" onClick={onOpenFocus}>Open Focus</button></div></CardContent></Card>
+      <Card><CardHeader><div><CardTitle>When tasks get done</CardTitle><p className="mt-1 text-xs text-muted-foreground">Average completions by weekday · last 90 days</p></div></CardHeader><CardContent><CompletionWeekdayChart metrics={metrics} /></CardContent></Card>
+      <Card><CardHeader><div><CardTitle>Current workload</CardTitle><p className="mt-1 text-xs text-muted-foreground">Open tasks by priority and project</p></div></CardHeader><CardContent><ActiveTaskMix metrics={metrics} /></CardContent></Card>
+      <Card className="xl:col-span-2"><CardHeader><div><CardTitle>Today by hour</CardTitle><p className="mt-1 text-xs text-muted-foreground">Focus time across the day</p></div></CardHeader><CardContent><FocusDayChart metrics={focusMetrics} loading={loading && !focusMetrics} /></CardContent></Card>
+    </div>
+  </>
+}
+
+function RangeSwitch({ label, value, onChange }: { label: string; value: 7 | 30 | 90; onChange: (days: 7 | 30 | 90) => void }) {
+  return <div role="group" aria-label={label} className="inline-flex shrink-0 rounded-lg border border-border bg-muted/45 p-0.5">{([7, 30, 90] as const).map((days) => <button key={days} type="button" aria-pressed={value === days} onClick={() => onChange(days)} className={'rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-colors ' + (value === days ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>{days} days</button>)}</div>
 }
 
 function FocusTimerPage({ metrics, onMetricsRefresh }: {
@@ -445,7 +471,7 @@ function FocusTimerPage({ metrics, onMetricsRefresh }: {
   const [remainingMinutesInput, setRemainingMinutesInput] = useState('1')
   const [adjustingTime, setAdjustingTime] = useState(false)
   const [preferencesLoaded, setPreferencesLoaded] = useState(false)
-  const [range, setRange] = useState<7 | 30>(7)
+  const [range, setRange] = useState<7 | 30 | 90>(7)
   const [commandError, setCommandError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [timerSettingsOpen, setTimerSettingsOpen] = useState(false)
@@ -544,7 +570,7 @@ function FocusTimerPage({ metrics, onMetricsRefresh }: {
   }
 
   return <>
-    <PageHeading eyebrow="Focus workspace" title="Focus timer" description="Choose a block, keep your attention on one thing, and let Dayplan track the time." />
+    <PageHeading eyebrow="Focus" title="Focus timer" description="Start a session and track your focused time." />
     <div className="grid items-stretch gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(300px,0.7fr)]">
       <Card className="relative h-full">
         <Button variant="ghost" size="icon" className="absolute right-4 top-4 z-10 h-8 w-8 rounded-lg" aria-label="Open timer settings" title="Timer settings" onClick={() => setTimerSettingsOpen(true)}><Settings2 size={16} /></Button>
@@ -598,7 +624,7 @@ function FocusTimerPage({ metrics, onMetricsRefresh }: {
         <CardContent><FocusDayChart metrics={metrics} loading={metrics === null} /></CardContent>
       </Card>
       <Card className="h-full">
-        <CardHeader className="flex-row items-start justify-between gap-3"><div><CardTitle>Daily focus history</CardTitle><p className="mt-1 text-xs text-muted-foreground">Actual focus time per day</p></div><div role="group" aria-label="Focus history date range" className="inline-flex shrink-0 rounded-lg border border-border bg-muted/45 p-0.5">{([7, 30] as const).map((days) => <button key={days} type="button" aria-pressed={range === days} onClick={() => setRange(days)} className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-colors ${range === days ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{days} days</button>)}</div></CardHeader>
+        <CardHeader className="flex-row items-start justify-between gap-3"><div><CardTitle>Daily focus history</CardTitle><p className="mt-1 text-xs text-muted-foreground">Actual focus time per day</p></div><div role="group" aria-label="Focus history date range" className="inline-flex shrink-0 rounded-lg border border-border bg-muted/45 p-0.5">{([7, 30, 90] as const).map((days) => <button key={days} type="button" aria-pressed={range === days} onClick={() => setRange(days)} className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-colors ${range === days ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{days} days</button>)}</div></CardHeader>
         <CardContent><DashboardFocusChart metrics={metrics} loading={metrics === null} days={range} /><div className="flex items-center gap-2 border-t border-border/60 pt-3 text-[11px] text-muted-foreground"><span className="h-1.5 w-1.5 rounded-full bg-primary" />Only active focus minutes count; breaks and paused time are excluded.</div></CardContent>
       </Card>
     </div>
@@ -704,22 +730,81 @@ function MetricCard({ title, value, caption, icon: Icon, tint, loading, classNam
   return <Card className={`min-w-0 ${className}`}><CardContent className="p-4 sm:p-5"><div className="flex items-center justify-between gap-2"><div className="truncate text-xs font-medium text-muted-foreground">{title}</div><div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${tones[tint]}`}><Icon size={16} /></div></div><div className="mt-3 text-[27px] font-semibold leading-none tracking-[-0.04em]">{loading ? <span className="inline-block h-7 w-10 animate-pulse rounded bg-muted align-middle" /> : value ?? 0}</div><div className="mt-2 truncate text-[10px] text-muted-foreground sm:text-[11px]">{caption}</div></CardContent></Card>
 }
 
-function TaskPage({ section, tasks, loading, search, showCompleted, taskDateFilter, onTaskDateChange, onShowCompleted, onSearch, onCreate, onEdit, onComplete, onReopen, onDelete }: {
-  section: AppSection; tasks: TodoistTask[]; loading: boolean; search: string; showCompleted: boolean; taskDateFilter: string | null; onTaskDateChange: (value: string | null) => void; onShowCompleted: (value: boolean) => void; onSearch: (value: string) => void; onCreate: () => void
+function TaskPage({ section, tasks, projects, loading, search, showCompleted, taskDateFilter, onTaskDateChange, onShowCompleted, onSearch, onCreate, onEdit, onComplete, onReopen, onDelete, onReorder }: {
+  section: AppSection; tasks: TodoistTask[]; projects: TodoistProject[]; loading: boolean; search: string; showCompleted: boolean; taskDateFilter: string | null; onTaskDateChange: (value: string | null) => void; onShowCompleted: (value: boolean) => void; onSearch: (value: string) => void; onCreate: () => void
   onEdit: (task: TodoistTask) => void; onComplete: (task: TodoistTask) => Promise<void>; onReopen: (task: TodoistTask) => Promise<void>; onDelete: (task: TodoistTask) => Promise<void>
+  onReorder: (taskId: string, position: number) => Promise<void>
 }) {
+  const [optimisticOrderIds, setOptimisticOrderIds] = useState<string[]>([])
+  const [reordering, setReordering] = useState(false)
+  const [reorderError, setReorderError] = useState<string | null>(null)
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
+  useEffect(() => {
+    setOptimisticOrderIds([])
+    setReorderError(null)
+  }, [search, section, showCompleted])
   const isToday = section === 'today'
   const listTitle = isToday ? showCompleted ? 'Today completed' : 'Today todos' : showCompleted ? 'Recently completed' : 'Todoist tasks'
   const countDescription = loading ? 'Syncing with Todoist…' : isToday ? showCompleted ? `${tasks.length} tasks completed today` : `${tasks.length} tasks due today or earlier` : showCompleted ? `${tasks.length} completed in the last 90 days` : `${tasks.length} active tasks`
+  const sortedTasks = useMemo(() => {
+    if (optimisticOrderIds.length === 0) return tasks
+    const positions = new Map(optimisticOrderIds.map((id, index) => [id, index]))
+    return [...tasks].sort((left, right) => (positions.get(left.id) ?? Number.MAX_SAFE_INTEGER) - (positions.get(right.id) ?? Number.MAX_SAFE_INTEGER))
+  }, [optimisticOrderIds, tasks])
+  const canReorder = isToday && !showCompleted && !search.trim() && sortedTasks.length > 1
+  const projectName = (task: TodoistTask): string => projects.find((project) => project.id === task.project_id)?.name ?? (task.project_id ? 'Other project' : 'Inbox')
+  async function moveTask(event: DragEndEvent): Promise<void> {
+    const taskId = String(event.active.id)
+    const targetId = event.over ? String(event.over.id) : null
+    if (!canReorder || reordering || !targetId || taskId === targetId) return
+    const currentIds = sortedTasks.map(({ id }) => id)
+    const from = currentIds.indexOf(taskId)
+    const to = currentIds.indexOf(targetId)
+    if (from < 0 || to < 0) return
+    const nextIds = arrayMove(currentIds, from, to)
+    setOptimisticOrderIds(nextIds)
+    setReorderError(null)
+    setReordering(true)
+    try {
+      await onReorder(taskId, to + 1)
+      setOptimisticOrderIds([])
+    } catch (caught) {
+      setOptimisticOrderIds(currentIds)
+      setReorderError(caught instanceof Error ? caught.message : 'Task order could not be saved to Todoist.')
+    } finally {
+      setReordering(false)
+    }
+  }
   return <>
-    <PageHeading eyebrow={isToday ? 'Your day' : 'Task manager'} title={isToday ? 'Today' : 'All tasks'} description={isToday ? 'A calm, focused view of what is due today and what is already behind.' : 'Keep every task, next step, and small detail in one place.'} />
+    <PageHeading eyebrow={isToday ? 'Your day' : 'Todoist'} title={isToday ? 'Today' : 'All tasks'} description={isToday ? 'Tasks due today and overdue tasks.' : 'Find and manage your Todoist tasks.'} />
     <Card>
-      <CardHeader className="flex-wrap items-center"><div><CardTitle>{listTitle}</CardTitle><p className="mt-1 text-xs text-muted-foreground">{countDescription}</p></div><div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">{<div role="group" aria-label={isToday ? 'Today task status' : 'Task status'} className="flex rounded-lg border border-border bg-muted/40 p-0.5"><button type="button" aria-pressed={!showCompleted} className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium ${!showCompleted ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'}`} onClick={() => onShowCompleted(false)}>{isToday ? 'Today todos' : 'Active'}</button><button type="button" aria-pressed={showCompleted} className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium ${showCompleted ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'}`} onClick={() => onShowCompleted(true)}>{isToday ? 'Today completed' : 'Completed'}</button></div>}{!isToday && <><div role="group" aria-label="Filter tasks by due date" className="flex rounded-lg border border-border bg-muted/40 p-0.5"><button type="button" aria-pressed={taskDateFilter === todayKey()} className={`rounded-md px-2 py-1.5 text-[11px] font-medium ${taskDateFilter === todayKey() ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'}`} onClick={() => onTaskDateChange(todayKey())}>Today</button><button type="button" aria-pressed={taskDateFilter === dateKeyOffset(1)} className={`rounded-md px-2 py-1.5 text-[11px] font-medium ${taskDateFilter === dateKeyOffset(1) ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'}`} onClick={() => onTaskDateChange(dateKeyOffset(1))}>Tomorrow</button><button type="button" aria-pressed={taskDateFilter === null} className={`rounded-md px-2 py-1.5 text-[11px] font-medium ${taskDateFilter === null ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'}`} onClick={() => onTaskDateChange(null)}>All dates</button></div><DatePicker compact side="bottom" showShortcuts={false} value={taskDateFilter ?? ''} onChange={(value) => onTaskDateChange(value || null)} /></>}<div className="flex min-w-0 flex-1 gap-2 sm:w-auto"><div className="relative flex-1 sm:w-56"><Search size={15} className="absolute left-3 top-2.5 text-muted-foreground" /><Input aria-label="Search tasks" className="h-9 pl-9" placeholder="Search tasks" value={search} onChange={(event) => onSearch(event.target.value)} /></div>{!showCompleted && <Button size="sm" onClick={onCreate}><Plus size={14} />Add</Button>}</div></div></CardHeader>
+      <CardHeader className="flex-wrap items-center"><div><CardTitle>{listTitle}</CardTitle><p className="mt-1 text-xs text-muted-foreground">{countDescription}</p></div><div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">{<div role="group" aria-label={isToday ? 'Today task status' : 'Task status'} className="flex rounded-lg border border-border bg-muted/40 p-0.5"><button type="button" aria-pressed={!showCompleted} className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium ${!showCompleted ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'}`} onClick={() => onShowCompleted(false)}>{isToday ? 'Today todos' : 'Active'}</button><button type="button" aria-pressed={showCompleted} className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium ${showCompleted ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'}`} onClick={() => onShowCompleted(true)}>{isToday ? 'Today completed' : 'Completed'}</button></div>}{!isToday && <><div role="group" aria-label="Filter tasks by due date" className="flex rounded-lg border border-border bg-muted/40 p-0.5"><button type="button" aria-pressed={taskDateFilter === todayKey()} className={`rounded-md px-2 py-1.5 text-[11px] font-medium ${taskDateFilter === todayKey() ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'}`} onClick={() => onTaskDateChange(todayKey())}>Today</button><button type="button" aria-pressed={taskDateFilter === dateKeyOffset(1)} className={`rounded-md px-2 py-1.5 text-[11px] font-medium ${taskDateFilter === dateKeyOffset(1) ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'}`} onClick={() => onTaskDateChange(dateKeyOffset(1))}>Tomorrow</button><button type="button" aria-pressed={taskDateFilter === null} className={`rounded-md px-2 py-1.5 text-[11px] font-medium ${taskDateFilter === null ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'}`} onClick={() => onTaskDateChange(null)}>All dates</button></div><DatePicker compact side="bottom" showShortcuts={false} value={taskDateFilter ?? ''} onChange={(value) => onTaskDateChange(value || null)} /></>}
+        <div className="flex min-w-0 flex-1 gap-2 sm:w-auto"><div className="relative flex-1 sm:w-56"><Search size={15} className="absolute left-3 top-2.5 text-muted-foreground" /><Input aria-label="Search tasks" className="h-9 pl-9" placeholder="Search tasks" value={search} onChange={(event) => onSearch(event.target.value)} /></div>{!showCompleted && <Button size="sm" onClick={onCreate}><Plus size={14} />Add</Button>}</div></div></CardHeader>
       <CardContent>
-        {loading ? <div className="flex justify-center py-16 text-sm text-muted-foreground"><LoaderCircle className="mr-2 animate-spin" size={16} />Loading tasks from Todoist…</div> : tasks.length ? <div className="divide-y divide-border/60">{tasks.map((task) => <TaskRow key={task.id} task={task} onComplete={onComplete} onReopen={onReopen} onEdit={onEdit} onDelete={onDelete} />)}</div> : <EmptyState icon={isToday ? showCompleted ? CheckCircle2 : CalendarDays : ListTodo} title={search ? 'No matching tasks' : isToday ? showCompleted ? 'Nothing completed today' : 'A little breathing room' : 'Your list is clear'} description={search ? 'Try a different search.' : isToday ? showCompleted ? 'Tasks you complete today will appear here.' : 'No tasks are due today. You have room to plan ahead.' : 'Create a task when something needs your attention.'} action={search || (isToday && showCompleted) ? undefined : onCreate} />}
+        {!loading && tasks.length > 0 && <p className="mb-2 text-[11px] text-muted-foreground">Showing Todoist order{canReorder ? ' · drag tasks to reorder' : ''}</p>}
+        {reorderError && <p role="alert" className="mb-2 text-xs text-destructive">{reorderError}</p>}
+        {loading ? <div className="flex justify-center py-16 text-sm text-muted-foreground"><LoaderCircle className="mr-2 animate-spin" size={16} />Loading tasks from Todoist…</div> : sortedTasks.length ? <div role="list" aria-label={`${listTitle} task list`} className="divide-y divide-border/60">{canReorder ? <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => { void moveTask(event) }}><SortableContext items={sortedTasks.map(({ id }) => id)} strategy={verticalListSortingStrategy}>{sortedTasks.map((task) => <SortableTaskRow key={task.id} task={task} projectName={projectName(task)} disabled={reordering} onComplete={onComplete} onReopen={onReopen} onEdit={onEdit} onDelete={onDelete} />)}</SortableContext></DndContext> : sortedTasks.map((task) => <div key={task.id} role="listitem"><TaskRow task={task} projectName={projectName(task)} onComplete={onComplete} onReopen={onReopen} onEdit={onEdit} onDelete={onDelete} /></div>)}</div> : <EmptyState icon={isToday ? showCompleted ? CheckCircle2 : CalendarDays : ListTodo} title={search ? 'No matching tasks' : isToday ? showCompleted ? 'Nothing completed today' : 'A little breathing room' : 'Your list is clear'} description={search ? 'Try a different search.' : isToday ? showCompleted ? 'Tasks you complete today will appear here.' : 'No tasks are due today. You have room to plan ahead.' : 'Create a task when something needs your attention.'} action={search || (isToday && showCompleted) ? undefined : onCreate} />}
       </CardContent>
     </Card>
   </>
+}
+
+function SortableTaskRow({ task, projectName, disabled, onComplete, onReopen, onEdit, onDelete }: {
+  task: TodoistTask
+  projectName?: string
+  disabled: boolean
+  onComplete: (task: TodoistTask) => Promise<void>
+  onReopen: (task: TodoistTask) => Promise<void>
+  onEdit: (task: TodoistTask) => void
+  onDelete: (task: TodoistTask) => Promise<void>
+}) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: task.id, disabled })
+  return <div ref={setNodeRef} role="listitem" style={{ transform: CSS.Transform.toString(transform), transition }} className={isDragging ? 'relative z-10 opacity-60' : ''}>
+    <TaskRow task={task} projectName={projectName} onComplete={onComplete} onReopen={onReopen} onEdit={onEdit} onDelete={onDelete} reorderable dragHandleRef={setActivatorNodeRef} dragHandleAttributes={attributes} dragHandleListeners={listeners} />
+  </div>
 }
 
 function SettingsPage({ configured, appearance, onAppearanceChange, ownerName, activeWorkspace, workspaces, onOwnerNameSave, onWorkspaceRename, onWorkspaceArchive, onWorkspaceRestore, onCreateWorkspace, onSaved, onRemoved }: {
@@ -899,12 +984,17 @@ function SettingsPage({ configured, appearance, onAppearanceChange, ownerName, a
   }
 
   return <>
-    <PageHeading eyebrow="Preferences" title="Settings" description="Make Dayplan feel right for you and manage your connection." />
-    <Card className="mb-5 max-w-[760px]">
+    <PageHeading eyebrow="Preferences" title="Settings" description="Manage your workspace, appearance, and connections." />
+    <div className="grid items-start gap-5 lg:grid-cols-[176px_minmax(0,760px)]">
+    <nav aria-label="Settings sections" className="grid grid-cols-2 gap-1 rounded-xl border border-border/70 bg-card p-1.5 lg:sticky lg:top-5 lg:grid-cols-1">
+      {[['settings-profile', 'Profile'], ['settings-workspaces', 'Workspaces'], ['settings-appearance', 'Appearance'], ['settings-notifications', 'Notifications'], ['settings-mcp', 'Local MCP'], ['settings-todoist', 'Todoist']].map(([id, label]) => <a key={id} href={`#${id}`} className="rounded-lg px-2.5 py-2 text-xs font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground">{label}</a>)}
+    </nav>
+    <div className="min-w-0">
+    <Card id="settings-profile" className="mb-5">
       <CardHeader><div><CardTitle className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary"><UserRound size={15} /></span>Owner profile</CardTitle><p className="mt-2 max-w-xl text-xs leading-5 text-muted-foreground">Your name appears in Dayplan and is shared by all of your workspaces. This profile stays on this device.</p></div></CardHeader>
       <CardContent><div className="flex flex-col gap-2 sm:flex-row"><Input aria-label="Owner name" maxLength={80} value={ownerNameDraft} onChange={(event) => setOwnerNameDraft(event.target.value)} placeholder="Your name" /><Button disabled={profileSaving || !ownerNameDraft.trim() || ownerNameDraft.trim() === ownerName} onClick={() => void saveProfile()}>{profileSaving ? <LoaderCircle size={14} className="animate-spin" /> : null}Save name</Button></div>{profileError && <p role="alert" className="mt-3 text-xs text-rose-600 dark:text-rose-300">{profileError}</p>}</CardContent>
     </Card>
-    <Card className="mb-5 max-w-[760px]">
+    <Card id="settings-workspaces" className="mb-5">
       <CardHeader className="flex-wrap items-center"><div><CardTitle className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary"><FolderKanban size={15} /></span>Workspaces</CardTitle><p className="mt-2 max-w-xl text-xs leading-5 text-muted-foreground">Each workspace keeps its own Todoist connection and focus history. Archive keeps local history and never deletes Todoist tasks.</p></div><Button size="sm" variant="outline" onClick={onCreateWorkspace}><Plus size={14} />Create workspace</Button></CardHeader>
       <CardContent className="grid gap-4">
         <div className="rounded-xl border border-border/70 p-3.5">
@@ -916,7 +1006,7 @@ function SettingsPage({ configured, appearance, onAppearanceChange, ownerName, a
         {workspaceError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{workspaceError}</p>}
       </CardContent>
     </Card>
-    <Card className="mb-5 max-w-[760px]">
+    <Card id="settings-appearance" className="mb-5">
       <CardHeader><div><CardTitle className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary"><Sun size={15} /></span>Appearance</CardTitle><p className="mt-2 max-w-xl text-xs leading-5 text-muted-foreground">Choose how Dayplan looks on this device.</p></div></CardHeader>
       <CardContent>
         <div className="grid grid-cols-3 gap-3 max-[520px]:grid-cols-1" role="group" aria-label="Appearance mode">
@@ -936,14 +1026,14 @@ function SettingsPage({ configured, appearance, onAppearanceChange, ownerName, a
         {appearanceError && <p role="alert" className="mt-3 text-xs text-rose-600 dark:text-rose-300">{appearanceError}</p>}
       </CardContent>
     </Card>
-    <Card className="mb-5 max-w-[760px]">
+    <Card id="settings-notifications" className="mb-5">
       <CardHeader><div><CardTitle className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary"><Bell size={15} /></span>Notifications</CardTitle><p className="mt-2 max-w-xl text-xs leading-5 text-muted-foreground">Focus and break timers show a notification and play an alert sound when they finish.</p></div></CardHeader>
       <CardContent>
         <Button size="sm" variant="secondary" disabled={notificationTesting} onClick={() => void testNotification()}>{notificationTesting ? <LoaderCircle size={14} className="animate-spin" /> : <Bell size={14} />}{notificationTesting ? 'Sending…' : 'Test notification and sound'}</Button>
         {(notificationStatus || notificationError) && <div role={notificationError ? 'alert' : 'status'} className={`mt-3 rounded-xl px-3 py-2.5 text-xs ${notificationError ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300'}`}>{notificationError ?? notificationStatus}</div>}
       </CardContent>
     </Card>
-    <Card className="mb-5 max-w-[760px]">
+    <Card id="settings-mcp" className="mb-5">
       <CardHeader className="flex-wrap items-center"><div><CardTitle className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300"><Server size={15} /></span>Local MCP server</CardTitle><p className="mt-2 max-w-xl text-xs leading-5 text-muted-foreground">Connect Codex to Dayplan over Streamable HTTP while this app is open.</p></div><Badge className={mcpStatus?.running ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300' : ''}><span className={`mr-1.5 h-1.5 w-1.5 rounded-full ${mcpStatus?.running ? 'bg-emerald-500' : 'bg-slate-400'}`} />{mcpLoading ? 'Checking…' : mcpStatus?.running ? 'Running' : mcpStatus?.enabled ? 'Unavailable' : 'Off'}</Badge></CardHeader>
       <CardContent>
         <label className="flex cursor-pointer items-center justify-between gap-4 rounded-xl border border-border/70 bg-card p-3.5">
@@ -958,7 +1048,7 @@ function SettingsPage({ configured, appearance, onAppearanceChange, ownerName, a
         {mcpError && <p role="alert" className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">{mcpError}</p>}
       </CardContent>
     </Card>
-    <Card className="max-w-[760px]">
+    <Card id="settings-todoist">
       <CardHeader><div><CardTitle className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-300"><CheckCircle2 size={15} /></span>Todoist connection · {activeWorkspace.name}</CardTitle><p className="mt-2 max-w-xl text-xs leading-5 text-muted-foreground">Connect Todoist for this workspace to sync its tasks, projects, priorities, and due dates. The token is stored separately for this workspace. Reusing the same Todoist account in another workspace shows that account’s same remote tasks there.</p></div><Badge className={configured ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-300' : ''}><span className={`mr-1.5 h-1.5 w-1.5 rounded-full ${configured ? 'bg-emerald-500' : 'bg-slate-400'}`} />{configured ? 'Connected' : 'Not connected'}</Badge></CardHeader>
       <CardContent>
         <label htmlFor="todoist-token" className="mb-2 block text-xs font-semibold">Todoist API token</label>
@@ -971,6 +1061,7 @@ function SettingsPage({ configured, appearance, onAppearanceChange, ownerName, a
         {(status || error) && <div role={error ? 'alert' : 'status'} className={`mt-4 rounded-xl px-3 py-2.5 text-xs ${error ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/30 dark:text-rose-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-300'}`}>{error ?? status}</div>}
       </CardContent>
     </Card>
+    </div></div>
   </>
 }
 

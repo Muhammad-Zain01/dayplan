@@ -32,6 +32,16 @@ describe('FocusSessionRepository', () => {
     expect(metrics.todayCompletedSessions).toBe(0)
   })
 
+  it('returns a complete 90-day focus range including zero-value days', () => {
+    const repository = createRepository()
+    const today = new Date(2026, 5, 4, 12, 0, 0)
+    const metrics = repository.getDashboardMetrics(WORKSPACE_ID, 90, today)
+
+    expect(metrics.recentFocusTime).toHaveLength(90)
+    expect(metrics.recentFocusTime[0]?.date).toBe(localDateKey(new Date(2026, 2, 7)))
+    expect(metrics.recentFocusTime.every((entry) => entry.seconds === 0)).toBe(true)
+  })
+
   it('recovers a crashed timer as paused and excludes unrecorded process downtime', () => {
     const repository = createRepository()
     const start = new Date(2026, 5, 4, 9, 0, 0)

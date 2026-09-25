@@ -5,6 +5,7 @@ export type ProductivityToolCategory = 'capture' | 'planning' | 'review' | 'util
 
 export interface ProductivityToolViewProps {
   onBack: () => void
+  connected: boolean
 }
 
 export interface ProductivityToolDefinition {

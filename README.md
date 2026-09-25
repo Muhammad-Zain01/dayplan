@@ -37,21 +37,23 @@ Dayplan is a macOS and Windows desktop app for keeping Todoist work, local focus
 
 ### Plan your work
 
-- **Dashboard** — See open, due, overdue, and completed Todoist tasks alongside priority and completion summaries.
-- **Today and Tasks** — Search, create, edit, complete, reopen, and delete tasks from focused task views.
-- **Task details** — Set Inbox or project, due date, priority, description, and labels while composing a task.
+- **Dashboard** — See today's task counts, upcoming work, and a quick focus control.
+- **Analytics** — Explore up to 90 days of Todoist completion history and local focus time, plus weekday, priority, and project breakdowns.
+- **Today and Tasks** — Search, filter, create, edit, complete, reopen, and delete tasks. Lists use Todoist's returned order; active Today tasks can be reordered by dragging and the change is saved to Todoist.
+- **Task details** — Set a due date and priority, with description and labels under More details.
+- **Task templates** — Save a named list of tasks in Tools and run it to create new tasks in Todoist Inbox. Templates are local to the selected workspace.
 
 ### Protect your focus
 
 - **Focus timer** — Run 1–240-minute focus intervals or 1–120-minute breaks with pause, resume, and time adjustment controls.
-- **Focus insights** — Review hourly focus across the day and daily history derived from active intervals; pauses and breaks are excluded.
+- **Focus insights** — Review hourly focus across the day and up to 90 days of daily history derived from persisted active intervals; pauses and breaks are excluded.
 - **Desktop alerts** — Receive a notification and audible alert when focus or break timers finish, with menu-bar and system-tray controls.
 
 ### Workspaces that stay yours
 
 - **Multiple workspaces** — Keep independent Todoist tokens, focus settings, and focus history in each workspace. Rename, archive, and restore spaces without deleting remote tasks.
 - **Guided onboarding** — Set your owner name, workspace, Todoist connection, and timer defaults on first launch or when creating a new workspace.
-- **Local-first storage** — Store the owner profile, workspace selection, settings, and focus history in SQLite on your device.
+- **Local-first storage** — Store the owner profile, workspace selection, settings, focus history, and task templates in SQLite on your device.
 
 ### Local automation
 
@@ -126,7 +128,7 @@ Keep Dayplan open while a client uses the server. The endpoint starts automatica
 
 ## Local data and privacy
 
-Dayplan creates `dayplan.sqlite3` under Electron's per-user `userData` directory. Todoist tokens and focus-duration preferences are stored per workspace in SQLite's `workspace_settings` table; tokens are plain text at rest and remain main-process-only. Global appearance and the MCP server preference stay in the `settings` table. The owner profile, selected workspace, focus sessions, and intervals are also stored locally. The saved token is never returned to the renderer. Workspaces are local organizational boundaries: connecting the same Todoist account in multiple workspaces exposes that account's same remote tasks in each one.
+Dayplan creates `dayplan.sqlite3` under Electron's per-user `userData` directory. Todoist tokens and focus-duration preferences are stored per workspace in SQLite's `workspace_settings` table; tokens are plain text at rest and remain main-process-only. Global appearance and the MCP server preference stay in the `settings` table. The owner profile, selected workspace, focus sessions, intervals, and workspace-scoped task templates are also stored locally. A template run creates fresh Todoist tasks; if a run stops partway through, tasks already created remain in Todoist and Dayplan reports the count. The saved token is never returned to the renderer. Workspaces are local organizational boundaries: connecting the same Todoist account in multiple workspaces exposes that account's same remote tasks in each one.
 
 The app does not read or persist an environment-variable dump and does not require a `.env` file for runtime credentials.
 

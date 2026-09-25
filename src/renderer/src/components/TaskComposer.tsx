@@ -91,10 +91,6 @@ export function TaskComposer({ open, task, onOpenChange, onSave }: TaskComposerP
               Task name
               <Input autoFocus required maxLength={500} placeholder="What needs to get done?" value={content} onChange={(event) => setContent(event.target.value)} />
             </label>
-            <label className="grid gap-2 text-sm font-medium">
-              Description <span className="font-normal text-muted-foreground">Optional</span>
-            <Textarea maxLength={5000} placeholder="Add a little more detail…" value={description} onChange={(event) => setDescription(event.target.value)} />
-            </label>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="grid gap-2 text-sm font-medium">
                 <span className="flex items-center gap-2"><CalendarDays size={15} className="text-muted-foreground" />Due date</span>
@@ -128,6 +124,12 @@ export function TaskComposer({ open, task, onOpenChange, onSave }: TaskComposerP
                 </Select>
               </label>
             </div>
+            <details key={task?.id ?? 'new'} className="rounded-xl border border-border bg-muted/30 px-4 py-3" defaultOpen={Boolean(task?.description || task?.labels.length)}>
+              <summary className="cursor-pointer text-xs font-semibold text-muted-foreground">More details{description || selectedLabels.length ? ' · added' : ''}</summary>
+              <div className="mt-4 grid gap-4">
+                <label className="grid gap-2 text-sm font-medium">Description
+                  <Textarea maxLength={5000} placeholder="Optional notes" value={description} onChange={(event) => setDescription(event.target.value)} />
+                </label>
             {labels.length > 0 && <div className="grid gap-2 text-sm font-medium">
               <span className="flex items-center gap-2"><Tag size={15} className="text-muted-foreground" />Labels</span>
               <div className="flex flex-wrap gap-2">
@@ -139,6 +141,8 @@ export function TaskComposer({ open, task, onOpenChange, onSave }: TaskComposerP
                 })}
               </div>
             </div>}
+              </div>
+            </details>
             {error && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
           </div>
           <div className="flex justify-end gap-2 border-t border-border px-6 py-4">

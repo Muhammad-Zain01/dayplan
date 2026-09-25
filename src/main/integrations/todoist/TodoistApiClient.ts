@@ -85,6 +85,10 @@ export class TodoistApiClient {
     return this.send<TodoistTask>(`${this.baseUrl}/tasks/${encodeURIComponent(taskId)}`, 'POST', workspaceId, body)
   }
 
+  async reorderTask(workspaceId: string, taskId: string, position: number): Promise<TodoistTask> {
+    return this.send<TodoistTask>(`${this.baseUrl}/tasks/${encodeURIComponent(taskId)}`, 'POST', workspaceId, { child_order: position })
+  }
+
   async completeTask(workspaceId: string, taskId: string): Promise<void> {
     await this.send<void>(`${this.baseUrl}/tasks/${encodeURIComponent(taskId)}/close`, 'POST', workspaceId)
   }

@@ -87,7 +87,7 @@ async function startApplication(): Promise<void> {
     height: 860,
     minWidth: 860,
     minHeight: 620,
-    backgroundColor: useDarkWindowBackground ? '#151b1c' : '#f7f8fa',
+    backgroundColor: useDarkWindowBackground ? '#111b17' : '#f7f8f4',
     title: 'Dayplan',
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -117,6 +117,7 @@ async function startApplication(): Promise<void> {
     services.focusDashboardService,
     focusNotifier,
     services.workspaceService,
+    services.taskTemplateService,
   ).register(mainWindow)
   mainWindow.on('close', (event) => {
     if (isQuitting) return

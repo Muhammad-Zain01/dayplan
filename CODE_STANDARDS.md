@@ -33,12 +33,15 @@ These rules apply to the Electron application, shared services, MCP server, test
 ## Data, secrets, and Todoist
 
 - Store app settings and local app-owned data in SQLite under the operating system's per-user application-data directory. Use parameterized SQL and ordered migrations.
-- Store the Todoist token directly in the SQLite `settings` table as UTF-8 bytes and leave it plain text at rest. Do not add a second credential store or encryption layer.
+- Store the Todoist token directly in the SQLite `workspace_settings` table as UTF-8 bytes, keyed by workspace, and leave it plain text at rest. Do not add a second credential store or encryption layer. Keep global appearance and MCP HTTP preference in `settings`.
 - Keep the token inside the main-process credential service after saving. Do not log it, return the saved value to the renderer, or include it in MCP arguments, environment variables, or source control.
-- Settings provides Todoist token management and a locally persisted System/Light/Dark appearance choice. Module-specific preferences, such as focus and break durations, are stored with app settings and edited in their owning module.
+- Settings provides workspace-scoped Todoist token management, owner-name and workspace lifecycle controls, and a globally persisted System/Light/Dark appearance choice. Focus and break durations are stored with the workspace and edited in their owning module.
 - Treat Todoist as the source of truth for tasks. Local task data, if cached, must be refreshable and must not imply an offline write succeeded remotely.
+- Keep reusable task templates as workspace-scoped app-owned records in SQLite. Run them through the shared task service, and report how many remote tasks were created if a run stops partway through.
 - Persist focus sessions and their active intervals in SQLite. Use timestamp-derived elapsed time, exclude pauses and breaks from focus totals, and split interval totals across local calendar-day boundaries.
+- Scope focus sessions, intervals, and focus metrics by workspace while maintaining one device-wide active timer pinned to its originating workspace.
 - Keep desktop timer authority in the main process. Do not tie timer lifetime to a React component or visible window; handle window hiding, app quit, startup recovery, and system suspend explicitly.
+- Treat workspaces as local organization boundaries, not Todoist tenancy: the same token in two workspaces exposes the same remote account in each. MCP task and focus tools require an explicit workspace ID.
 - Keep HTTP construction, pagination, authentication, response parsing, and Todoist errors inside the Todoist integration module.
 - Redact credentials and sensitive request details from all errors and diagnostics.
 
@@ -47,9 +50,9 @@ These rules apply to the Electron application, shared services, MCP server, test
 - Implement MCP transport separately from module tools and shared application services.
 - Give every tool a stable name, concise description, typed input/output schema, runtime validation, bounded behavior, and explicit risk classification.
 - Use the same task use cases as the UI. Keep protocol metadata separate from business rules.
-- Require Dayplan-owned approval for every mutation. Fail closed if approval cannot be displayed or received; a host's approval hints do not grant authorization.
+- Execute validated MCP writes directly, except Todoist task deletion, which requires Dayplan confirmation because Todoist also deletes subtasks.
 - Keep MCP stdout limited to protocol output; send safe diagnostics to stderr.
-- Keep HTTP MCP opt-in, loopback-only, and protected by Host and Origin validation. Do not add general-purpose renderer networking or IPC to control it. Document clearly that this endpoint has no authentication and that local processes can read task data; Dayplan approval remains required for writes.
+- Keep HTTP MCP opt-in, loopback-only, and protected by Host and Origin validation. Do not add general-purpose renderer networking or IPC to control it. Document clearly that this endpoint has no authentication and that local processes can read task data; only task deletion uses Dayplan confirmation.
 - Never expose credentials, unrestricted shell, arbitrary filesystem access, SQL execution, or unrestricted network requests as tools.
 - Update `SKILL.md`, MCP documentation, and the tool catalog whenever an AI-callable feature changes.
 

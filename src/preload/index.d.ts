@@ -1,4 +1,4 @@
-import type { AppearanceMode, DashboardMetrics, FocusDashboardMetrics, FocusTimerPreferences, FocusTimerSnapshot, McpHttpStatus, OwnerProfile, TaskDraft, TaskPatch, TodoistLabel, TodoistProject, TodoistTask, WorkspaceSetupStatus, WorkspaceSummary } from '../shared/domain'
+import type { AppearanceMode, DashboardMetrics, FocusDashboardMetrics, FocusTimerPreferences, FocusTimerSnapshot, McpHttpStatus, OwnerProfile, TaskDraft, TaskPatch, TaskTemplate, TaskTemplateDraft, TaskTemplateRunResult, TodoistLabel, TodoistProject, TodoistTask, WorkspaceSetupStatus, WorkspaceSummary } from '../shared/domain'
 
 declare global {
   interface Window {
@@ -10,9 +10,15 @@ declare global {
       listCompletedTasks(since: string, until: string): Promise<TodoistTask[]>
       createTask(draft: TaskDraft): Promise<TodoistTask>
       updateTask(taskId: string, patch: TaskPatch): Promise<TodoistTask>
+      reorderTask(taskId: string, position: number): Promise<TodoistTask>
       completeTask(taskId: string): Promise<{ completed: true }>
       reopenTask(taskId: string): Promise<{ reopened: true }>
       deleteTask(taskId: string): Promise<{ deleted: true; subtasks_also_deleted: true }>
+      listTaskTemplates(): Promise<TaskTemplate[]>
+      createTaskTemplate(draft: TaskTemplateDraft): Promise<TaskTemplate>
+      updateTaskTemplate(templateId: string, draft: TaskTemplateDraft): Promise<TaskTemplate>
+      deleteTaskTemplate(templateId: string): Promise<void>
+      runTaskTemplate(templateId: string): Promise<TaskTemplateRunResult>
       getDashboardMetrics(): Promise<DashboardMetrics>
       getFocusTimerState(): Promise<FocusTimerSnapshot>
       startFocusTimer(minutes: number): Promise<FocusTimerSnapshot>
@@ -23,7 +29,7 @@ declare global {
       endFocusTimer(): Promise<FocusTimerSnapshot>
       getFocusTimerPreferences(): Promise<FocusTimerPreferences>
       setFocusTimerPreferences(preferences: FocusTimerPreferences): Promise<FocusTimerPreferences>
-      getFocusDashboardMetrics(days: 7 | 30): Promise<FocusDashboardMetrics>
+      getFocusDashboardMetrics(days: 7 | 30 | 90): Promise<FocusDashboardMetrics>
       onFocusTimerState(listener: (snapshot: FocusTimerSnapshot) => void): () => void
       getAppearance(): Promise<AppearanceMode>
       setAppearance(mode: AppearanceMode): Promise<void>

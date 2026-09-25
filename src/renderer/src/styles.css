@@ -23,7 +23,7 @@
   --color-sidebar-active: var(--sidebar-active);
   --color-sidebar-active-foreground: var(--sidebar-active-foreground);
   --color-sidebar-hover: var(--sidebar-hover);
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.035), 0 5px 18px rgb(15 23 42 / 0.025);
+  --shadow-card: 0 1px 2px rgb(22 47 38 / 0.035), 0 12px 32px rgb(22 47 38 / 0.035);
 }
 
 :root {
@@ -31,56 +31,56 @@
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --background: #f7f8fa;
-  --foreground: #182326;
+  --background: #f7f8f4;
+  --foreground: #172622;
   --card: #ffffff;
-  --card-foreground: #182326;
-  --primary: #527f76;
+  --card-foreground: #172622;
+  --primary: #2f7660;
   --primary-foreground: #ffffff;
-  --secondary: #eff2f2;
-  --secondary-foreground: #334247;
-  --muted: #f1f3f4;
-  --muted-foreground: #7c898d;
-  --accent: #eef3f1;
-  --border: #e7eaeb;
-  --input: #e3e8e9;
+  --secondary: #edf2ed;
+  --secondary-foreground: #31463b;
+  --muted: #f0f3ef;
+  --muted-foreground: #62746b;
+  --accent: #e9f1e9;
+  --border: #dde6de;
+  --input: #d7e1d9;
   --destructive: #c94d4d;
-  --sidebar: #f1f4f3;
-  --sidebar-foreground: #1d2a2c;
-  --sidebar-muted: #788585;
-  --sidebar-border: #e4eae8;
-  --sidebar-active: #e2ebe7;
-  --sidebar-active-foreground: #375e56;
-  --sidebar-hover: #e9efed;
-  --chart-grid: #edf0ef;
-  --radius: 0.8rem;
+  --sidebar: #edf2eb;
+  --sidebar-foreground: #1c3028;
+  --sidebar-muted: #617469;
+  --sidebar-border: #dce6dc;
+  --sidebar-active: #d7e8d9;
+  --sidebar-active-foreground: #215c43;
+  --sidebar-hover: #e2ebe2;
+  --chart-grid: #e7eee6;
+  --radius: 0.9rem;
   background: var(--background);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --background: #151b1c;
-  --foreground: #e9eff0;
-  --card: #1c2425;
-  --card-foreground: #e9eff0;
-  --primary: #82aa9f;
-  --primary-foreground: #15201e;
-  --secondary: #273031;
-  --secondary-foreground: #d7e1e1;
-  --muted: #222b2c;
-  --muted-foreground: #a2adae;
-  --accent: #263131;
-  --border: #2d3839;
-  --input: #344041;
+  --background: #111b17;
+  --foreground: #e9f1e9;
+  --card: #1b2921;
+  --card-foreground: #e9f1e9;
+  --primary: #91c6a4;
+  --primary-foreground: #14271c;
+  --secondary: #29392e;
+  --secondary-foreground: #d9e8db;
+  --muted: #233229;
+  --muted-foreground: #a9b9aa;
+  --accent: #2c4031;
+  --border: #35483a;
+  --input: #3b5040;
   --destructive: #dc7373;
-  --sidebar: #192121;
-  --sidebar-foreground: #e4ebeb;
-  --sidebar-muted: #a2adad;
-  --sidebar-border: #2a3434;
-  --sidebar-active: #293736;
-  --sidebar-active-foreground: #b5d0c9;
-  --sidebar-hover: #222d2d;
-  --chart-grid: #344041;
+  --sidebar: #17251c;
+  --sidebar-foreground: #e4eee4;
+  --sidebar-muted: #a1b5a5;
+  --sidebar-border: #304034;
+  --sidebar-active: #304737;
+  --sidebar-active-foreground: #cae8d2;
+  --sidebar-hover: #26372b;
+  --chart-grid: #344537;
 }
 
 * { box-sizing: border-box; }
@@ -88,11 +88,14 @@ html, body, #root { width: 100%; min-width: 360px; min-height: 100%; margin: 0; 
 body { min-height: 100vh; background: var(--background); color: var(--foreground); font-size: 14px; }
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 ::selection { color: #18312c; background: #cde0d9; }
 
 .app-shell { min-height: 100vh; }
+.dashboard-hero { background: radial-gradient(circle at 95% 0%, rgb(142 199 155 / 0.22), transparent 34%), linear-gradient(135deg, var(--card), var(--accent)); border: 1px solid var(--border); box-shadow: var(--shadow-card); }
 .calendar-popover-scroll { scrollbar-width: none; }
 .calendar-popover-scroll::-webkit-scrollbar { display: none; }
+[id^="settings-"] { scroll-margin-top: 1.5rem; }
 .animate-wave { animation: wave 2.6s ease-in-out infinite; }
 @keyframes wave { 0%, 100% { transform: rotate(0deg); } 15%, 35% { transform: rotate(12deg); } 25%, 45% { transform: rotate(-8deg); } }
 

@@ -24,6 +24,9 @@
     "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
     "@modelcontextprotocol/node": "^2.0.0",
     "@modelcontextprotocol/server": "^2.0.0",
     "@radix-ui/react-dialog": "^1.1.15",
@@ -68,9 +71,18 @@
       "package.json"
     ],
     "extraResources": [
-      { "from": "assets/branding/dayplan-trayTemplate.png", "to": "dayplan-trayTemplate.png" },
-      { "from": "assets/branding/dayplan-trayTemplate@2x.png", "to": "dayplan-trayTemplate@2x.png" },
-      { "from": "assets/branding/dayplan-tray.ico", "to": "dayplan-tray.ico" }
+      {
+        "from": "assets/branding/dayplan-trayTemplate.png",
+        "to": "dayplan-trayTemplate.png"
+      },
+      {
+        "from": "assets/branding/dayplan-trayTemplate@2x.png",
+        "to": "dayplan-trayTemplate@2x.png"
+      },
+      {
+        "from": "assets/branding/dayplan-tray.ico",
+        "to": "dayplan-tray.ico"
+      }
     ],
     "asar": true,
     "npmRebuild": true,

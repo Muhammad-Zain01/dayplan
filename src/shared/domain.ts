@@ -6,6 +6,10 @@ export interface TodoistTask {
   labels: string[]
   priority: number
   due: { date: string; datetime?: string | null; string?: string | null } | null
+  deadline?: { date: string } | null
+  child_order?: number
+  day_order?: number
+  added_at?: string
   is_completed?: boolean
   completed_at?: string | null
 }
@@ -40,6 +44,25 @@ export interface TaskPatch {
   labels?: string[]
 }
 
+export interface TaskTemplate {
+  id: string
+  name: string
+  tasks: string[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface TaskTemplateDraft {
+  name: string
+  tasks: string[]
+}
+
+export interface TaskTemplateRunResult {
+  createdCount: number
+  totalCount: number
+  error?: string
+}
+
 export interface DashboardMetrics {
   openTasks: number
   dueToday: number
@@ -47,6 +70,9 @@ export interface DashboardMetrics {
   completedToday: number
   upcoming: TodoistTask[]
   recentCompletions: Array<{ date: string; count: number }>
+  completionsByWeekday: Array<{ weekday: number; total: number; days: number }>
+  activeTasksByPriority: Array<{ priority: number; count: number }>
+  activeTasksByProject: Array<{ projectId: string | null; name: string; count: number }>
   refreshedAt: string
 }
 
@@ -98,7 +124,7 @@ export interface FocusDashboardMetrics {
   refreshedAt: string
 }
 
-export type AppSection = 'dashboard' | 'today' | 'tasks' | 'focus' | 'tools' | 'settings'
+export type AppSection = 'dashboard' | 'today' | 'tasks' | 'analytics' | 'focus' | 'tools' | 'settings'
 
 export type AppearanceMode = 'system' | 'light' | 'dark'
 
