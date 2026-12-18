@@ -109,7 +109,7 @@ npm run package:test:mac
 npm run package:test:win
 ```
 
-`npm install` builds the SQLite module for Electron. If `npm test` reports a `NODE_MODULE_VERSION` mismatch, run `npm rebuild better-sqlite3` before testing and `npx electron-builder install-app-deps` before starting the app again.
+`npm install` builds the SQLite module for Electron. If `npm test` reports a `NODE_MODULE_VERSION` mismatch, run `npm rebuild better-sqlite3` before testing and `npm run rebuild:app` before starting the app again. The package scripts force this rebuild themselves.
 
 To run the sync tests against a real Postgres server instead of the built-in one, set `DAYPLAN_TEST_POSTGRES_URL` to a disposable server whose user can create databases and roles.
 
