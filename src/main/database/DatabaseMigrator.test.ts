@@ -229,7 +229,8 @@ describe('DatabaseMigrator ordering and guards', () => {
       expect(schemaOf(database)).toEqual(expected)
       expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([])
     }
-  })
+    // Builds five databases on disk, which is slow on Windows.
+  }, 30_000)
 
   it('refuses a database from a newer app without changing it', () => {
     const database = createDatabase()
