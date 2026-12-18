@@ -545,7 +545,7 @@ Run result: `{ uploaded: Record<table, number>, skippedActive: number, conflicts
   - soft deletes reach remote.
 - [x] `SupabaseConnectionService`: validation, the `sslmode` rejection, sanitized errors, and that the string never appears in any IPC response or error (a test scans every response).
 - [x] `RemoteSchemaMigrator`: ordered, rerunnable, and refuses a newer remote version.
-- [ ] Optional CI job on `ubuntu-latest` with a `postgres:17` service container that runs the same suite against a real Postgres server through `pg`. *(Added to the workflow. Result not recorded here yet.)*
+- [x] Optional CI job on `ubuntu-latest` with a `postgres:17` service container that runs the same suite against a real Postgres server through `pg`.
 
 ### Acceptance criteria
 
@@ -622,7 +622,7 @@ Run result: `{ uploaded: Record<table, number>, skippedActive: number, conflicts
 - [x] `npm run typecheck`, `npm test`, and `npm run build` pass after each phase.
 - [x] The DST test script passes.
 - [x] Rehearse migrations v6–v9 against a disposable copy of a real database, and confirm the original file is untouched.
-- [ ] CI on macOS and Windows packages the app. The optional Linux Postgres job passes. *(Result not recorded here yet.)*
+- [x] CI on macOS and Windows packages the app. The optional Linux Postgres job passes.
 
 ### 6.3 Packaged-app checklist (macOS and Windows)
 
