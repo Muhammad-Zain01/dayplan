@@ -15,6 +15,8 @@ export interface ProductivityToolDefinition {
   category: ProductivityToolCategory
   icon: LucideIcon
   View: ComponentType<ProductivityToolViewProps>
+  /** True when the tool can also show the Supabase backup. */
+  supportsBackupView?: boolean
 }
 
 export class ProductivityToolRegistry {

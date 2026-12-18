@@ -1,4 +1,4 @@
-import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
 import * as z from 'zod/v4'
 import type { DashboardService } from '../dashboard/DashboardService'
 import type { SettingsApplicationService } from '../settings/SettingsApplicationService'
@@ -9,8 +9,11 @@ import type { FocusNotificationService } from '../focus/FocusNotificationService
 import type { TaskDraft, TaskPatch } from '../../shared/domain'
 import type { McpHttpService } from '../mcp/McpHttpService'
 import { FOCUS_TIMER_DURATION_LIMITS } from '../../shared/domain'
+import { IpcRouter } from './IpcRouter'
 import type { WorkspaceApplicationService } from '../workspaces/WorkspaceApplicationService'
 import type { TaskTemplateService } from '../templates/TaskTemplateService'
+import { ReadSourceSchema } from '../../shared/calendarSchemas'
+import { TaskTemplateDraftSchema } from '../../shared/taskTemplateSchemas'
 
 const TaskIdSchema = z.string().trim().min(1).max(128)
 const TaskDraftSchema = z.object({
@@ -24,10 +27,6 @@ const TaskDraftSchema = z.object({
 const TaskPatchSchema = TaskDraftSchema.partial().omit({ project_id: true }).extend({
   due_date: z.union([z.iso.date(), z.null()]).optional(),
 }).strict().refine((input) => Object.keys(input).length > 0)
-const TemplateDraftSchema = z.object({
-  name: z.string().trim().min(1).max(80),
-  tasks: z.array(z.string().trim().min(1).max(500)).min(1).max(50),
-}).strict()
 const FocusTimerPreferencesSchema = z.object({
   focusMinutes: z.number().int().min(FOCUS_TIMER_DURATION_LIMITS.focus.min).max(FOCUS_TIMER_DURATION_LIMITS.focus.max),
   breakMinutes: z.number().int().min(FOCUS_TIMER_DURATION_LIMITS.break.min).max(FOCUS_TIMER_DURATION_LIMITS.break.max),
@@ -76,14 +75,19 @@ export class IpcController {
     this.handle(window, 'tasks:complete', (_event, taskId) => this.taskService.completeTask(activeWorkspaceId(), TaskIdSchema.parse(taskId)))
     this.handle(window, 'tasks:reopen', (_event, taskId) => this.taskService.reopenTask(activeWorkspaceId(), TaskIdSchema.parse(taskId)))
     this.handle(window, 'tasks:delete', (_event, taskId) => this.taskService.deleteTask(activeWorkspaceId(), TaskIdSchema.parse(taskId)))
-    this.handle(window, 'templates:list', () => this.taskTemplateService.list(activeWorkspaceId()))
-    this.handle(window, 'templates:create', (_event, input) => this.taskTemplateService.create(activeWorkspaceId(), TemplateDraftSchema.parse(input)))
+    this.handle(window, 'templates:list', (_event, input) => {
+      return this.taskTemplateService.list(activeWorkspaceId(), z.object({ source: ReadSourceSchema.optional() }).strict().parse(input ?? {}).source)
+    })
+    this.handle(window, 'templates:create', (_event, input) => this.taskTemplateService.create(activeWorkspaceId(), TaskTemplateDraftSchema.parse(input)))
     this.handle(window, 'templates:update', (_event, input) => {
-      const parsed = z.object({ template_id: z.string().uuid(), draft: TemplateDraftSchema }).strict().parse(input)
+      const parsed = z.object({ template_id: z.string().uuid(), draft: TaskTemplateDraftSchema }).strict().parse(input)
       return this.taskTemplateService.update(activeWorkspaceId(), parsed.template_id, parsed.draft)
     })
     this.handle(window, 'templates:delete', (_event, templateId) => this.taskTemplateService.delete(activeWorkspaceId(), z.string().uuid().parse(templateId)))
-    this.handle(window, 'templates:run', (_event, templateId) => this.taskTemplateService.run(activeWorkspaceId(), z.string().uuid().parse(templateId)))
+    this.handle(window, 'templates:run', (_event, input) => {
+      const parsed = z.object({ template_id: z.string().uuid(), due_date: z.iso.date() }).strict().parse(input)
+      return this.taskTemplateService.run(activeWorkspaceId(), parsed.template_id, parsed.due_date)
+    })
     this.handle(window, 'dashboard:metrics', () => this.dashboardService.getMetrics(activeWorkspaceId()))
     this.handle(window, 'focus-timer:get-state', () => this.focusTimerService.getSnapshot(activeWorkspaceId()))
     this.handle(window, 'focus-timer:start-focus', (_event, minutes) => {
@@ -102,8 +106,9 @@ export class IpcController {
     this.handle(window, 'focus-timer:set-preferences', (_event, preferences) => {
       return this.settingsService.setFocusTimerPreferences(activeWorkspaceId(), FocusTimerPreferencesSchema.parse(preferences))
     })
-    this.handle(window, 'focus-dashboard:metrics', (_event, days) => {
-      return this.focusDashboardService.getMetrics(activeWorkspaceId(), z.union([z.literal(7), z.literal(30), z.literal(90)]).parse(days ?? 30))
+    this.handle(window, 'focus-dashboard:metrics', (_event, input) => {
+      const parsed = z.object({ days: z.union([z.literal(7), z.literal(30), z.literal(90)]), source: ReadSourceSchema.optional() }).strict().parse(input)
+      return this.focusDashboardService.getMetrics(activeWorkspaceId(), parsed.days, parsed.source)
     })
     this.handle(window, 'settings:todoist-status', () => this.settingsService.getTodoistStatus(activeWorkspaceId()))
     this.handle(window, 'settings:test-notification', () => this.focusNotificationService.testNotification())
@@ -159,10 +164,7 @@ export class IpcController {
     channel: string,
     handler: (event: IpcMainInvokeEvent, input?: unknown) => Promise<T> | T,
   ): void {
-    ipcMain.handle(channel, (event, input?: unknown) => {
-      if (event.sender !== window.webContents) throw new Error('Unauthorized application request.')
-      return handler(event, input)
-    })
+    new IpcRouter(window).handle(channel, handler)
   }
 
   private withoutUndefined<T extends object>(value: T): Record<string, unknown> {

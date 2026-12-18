@@ -33,16 +33,25 @@ These rules apply to the Electron application, shared services, MCP server, test
 ## Data, secrets, and Todoist
 
 - Store app settings and local app-owned data in SQLite under the operating system's per-user application-data directory. Use parameterized SQL and ordered migrations.
-- Store the Todoist token directly in the SQLite `workspace_settings` table as UTF-8 bytes, keyed by workspace, and leave it plain text at rest. Do not add a second credential store or encryption layer. Keep global appearance and MCP HTTP preference in `settings`.
+- Store the Todoist token directly in the SQLite `workspace_settings` table as UTF-8 bytes, keyed by workspace, and leave it plain text at rest. Do not add a second credential store or encryption layer. Keep global appearance, MCP HTTP preference, and the Supabase connection string in `settings`.
+- Store the Supabase connection string in the global `settings` table, also as plain text. Only `SupabaseConnectionService` reads or writes it. The renderer sees the host and database name, never the string, user name, or password.
 - Keep the token inside the main-process credential service after saving. Do not log it, return the saved value to the renderer, or include it in MCP arguments, environment variables, or source control.
-- Settings provides workspace-scoped Todoist token management, owner-name and workspace lifecycle controls, and a globally persisted System/Light/Dark appearance choice. Focus and break durations are stored with the workspace and edited in their owning module.
+- Settings provides workspace-scoped Todoist token management, the Supabase backup connection, owner-name and workspace lifecycle controls, and a globally persisted System/Light/Dark appearance choice. Focus and break durations are stored with the workspace and edited in their owning module.
 - Treat Todoist as the source of truth for tasks. Local task data, if cached, must be refreshable and must not imply an offline write succeeded remotely.
-- Keep reusable task templates as workspace-scoped app-owned records in SQLite. Run them through the shared task service, and report how many remote tasks were created if a run stops partway through.
+- Keep reusable task templates as workspace-scoped app-owned records in SQLite. Edit task titles in individual inputs with a priority selector, validate each saved task's content and Todoist API priority (1–4), and require an explicitly selected, validated due date for each run. Run them through the shared task service using the saved priorities and that date for every task, and report how many remote tasks were created if a run stops partway through. Migrate older title-only templates to P4 Normal without changing their identity or task order.
 - Persist focus sessions and their active intervals in SQLite. Use timestamp-derived elapsed time, exclude pauses and breaks from focus totals, and split interval totals across local calendar-day boundaries.
 - Scope focus sessions, intervals, and focus metrics by workspace while maintaining one device-wide active timer pinned to its originating workspace.
 - Keep desktop timer authority in the main process. Do not tie timer lifetime to a React component or visible window; handle window hiding, app quit, startup recovery, and system suspend explicitly.
 - Treat workspaces as local organization boundaries, not Todoist tenancy: the same token in two workspaces exposes the same remote account in each. MCP task and focus tools require an explicit workspace ID.
 - Keep HTTP construction, pagination, authentication, response parsing, and Todoist errors inside the Todoist integration module.
+- Set `updated_at` with `nextUpdatedAt` on every change to a synced table, so a clock set backwards can't make a new edit look old. Timer heartbeats are not changes and must not touch it.
+- Soft-delete rows in synced tables by setting `deleted_at` and `updated_at`, and exclude deleted rows from every read. A hard delete is a bug: the backup would never learn about it.
+- Let the outbox triggers record changes. Do not write to `sync_outbox` from feature code. A new column or table that belongs in the backup needs a local migration, a remote migration, and an entry in `syncedTables.ts`.
+- Never edit a released local or remote migration. Add the next version.
+- Upload through `RemoteStore` only. An upload replaces a remote record only when the local `updated_at` is later. Read Supabase only through read-only transactions with a time limit, and validate every row before using it.
+- Map every Supabase or network error to a fixed message in `RemoteError`. Drop the original error, because it can hold credentials or record contents.
+- Build periods and calendar days from date parts with `period.ts` and `focusAggregation.ts`. Never add 24 hours to reach the next day.
+- Compute totals and goal progress with the shared functions for both local and Supabase data, so the two views can't disagree.
 - Redact credentials and sensitive request details from all errors and diagnostics.
 
 ## MCP and AI-callable tools
@@ -67,7 +76,8 @@ These rules apply to the Electron application, shared services, MCP server, test
 ## Tests and verification
 
 - Add focused tests for business behavior, validation, database migrations, Todoist requests, MCP schemas/authorization, and error paths.
-- Use fake Todoist transports and temporary SQLite databases. Never use production credentials in tests.
+- Use fake Todoist transports, temporary SQLite databases, and PGlite for Supabase SQL. Never use production credentials in tests.
+- Put daylight-saving tests in `*.dst.test.ts` files; they run with a fixed time zone.
 - Run formatting, lint, type checking, and tests after relevant changes. Verify packaged Electron behavior on macOS and Windows in CI.
 - Do not claim a capability works until its implementation and relevant verification pass.
 - Update `README.md`, `ARCHITECTURE.md`, and `AGENTS.md` when setup, platform support, data storage, security, or module boundaries change.

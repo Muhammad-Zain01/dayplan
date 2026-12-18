@@ -1,9 +1,11 @@
 import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseMigrator } from './DatabaseMigrator'
+import { DATABASE_MIGRATIONS } from './migrations'
+import { TaskTemplateRepository } from '../templates/TaskTemplateRepository'
 
 const temporaryDirectories: string[] = []
 const temporaryDatabases: Database.Database[] = []
@@ -51,7 +53,56 @@ function createV2Schema(database: Database.Database): void {
   `)
 }
 
+function migrateTo(database: Database.Database, version: number): void {
+  new DatabaseMigrator({ database } as never, DATABASE_MIGRATIONS.filter((migration) => migration.version <= version)).migrate()
+}
+
+function schemaOf(database: Database.Database): string[] {
+  const rows = database.prepare('SELECT sql FROM sqlite_master WHERE sql IS NOT NULL').all() as { sql: string }[]
+  return rows.map((row) => row.sql.replace(/\s+/g, ' ').trim()).sort()
+}
+
+function createV5Schema(database: Database.Database): void {
+  database.exec(readFileSync(new URL('./fixtures/schemaV5.sql', import.meta.url), 'utf8'))
+  for (const version of [1, 2, 3, 4, 5]) {
+    database.prepare('INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)').run(version, '2026-01-01T00:00:00.000Z')
+  }
+}
+
 describe('DatabaseMigrator workspace migration', () => {
+  it('upgrades saved template titles to normal priority without changing IDs, timestamps, or order', () => {
+    const database = createDatabase()
+    const migrator = new DatabaseMigrator({ database } as never)
+    migrateTo(database, 4)
+    const workspaceId = (database.prepare('SELECT id FROM workspaces').get() as { id: string }).id
+    const savedAt = '2026-10-28T10:00:00.000Z'
+    database.prepare('INSERT INTO task_templates VALUES (?, ?, ?, ?, ?, ?)')
+      .run('legacy-template', workspaceId, 'Morning', JSON.stringify(['First', 'Second']), savedAt, savedAt)
+
+    migrator.migrate()
+    migrator.migrate()
+
+    expect(new TaskTemplateRepository(database).get(workspaceId, 'legacy-template')).toEqual({
+      id: 'legacy-template', name: 'Morning', tasks: [{ content: 'First', priority: 1 }, { content: 'Second', priority: 1 }], createdAt: savedAt, updatedAt: savedAt,
+    })
+    expect(database.prepare('SELECT COUNT(*) AS count FROM schema_migrations WHERE version = 5').get()).toEqual({ count: 1 })
+    expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+  })
+
+  it('rolls back the template priority migration when saved data is malformed', () => {
+    const database = createDatabase()
+    const migrator = new DatabaseMigrator({ database } as never)
+    migrateTo(database, 4)
+    const workspaceId = (database.prepare('SELECT id FROM workspaces').get() as { id: string }).id
+    const insert = database.prepare('INSERT INTO task_templates VALUES (?, ?, ?, ?, ?, ?)')
+    insert.run('valid-template', workspaceId, 'Morning', '["First"]', '2026-10-28', '2026-10-28')
+    insert.run('invalid-template', workspaceId, 'Broken', 'invalid-json', '2026-10-28', '2026-10-28')
+
+    expect(() => migrator.migrate()).toThrow('Priority migration could not be completed.')
+    expect(database.prepare('SELECT MAX(version) AS version FROM schema_migrations').get()).toEqual({ version: 4 })
+    expect(database.prepare('SELECT tasks_json FROM task_templates WHERE id = ?').get('valid-template')).toEqual({ tasks_json: '["First"]' })
+  })
+
   it('creates a default workspace and routes a fresh install to onboarding', () => {
     const database = createDatabase()
 
@@ -144,5 +195,74 @@ describe('DatabaseMigrator workspace migration', () => {
       VALUES ('running-2', ?, 'focus', 'paused', 1800, ?, ?, ?)
     `).run(workspaceId, startedAt, startedAt, startedAt)).toThrow()
     expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+  })
+})
+
+describe('DatabaseMigrator ordering and guards', () => {
+  it('numbers migrations in order without gaps', () => {
+    expect(DATABASE_MIGRATIONS.map((migration) => migration.version)).toEqual(DATABASE_MIGRATIONS.map((_, index) => index + 1))
+  })
+
+  it('still produces the schema that version 5 of the released app created', () => {
+    const released = createDatabase()
+    createV5Schema(released)
+    const current = createDatabase()
+    migrateTo(current, 5)
+    expect(schemaOf(current)).toEqual(schemaOf(released))
+  })
+
+  it('reaches the same final schema from an empty database and from versions 2 to 5', () => {
+    const fresh = createDatabase()
+    new DatabaseMigrator({ database: fresh } as never).migrate()
+    const expected = schemaOf(fresh)
+
+    const starts: Array<(database: Database.Database) => void> = [
+      createV2Schema,
+      (database) => migrateTo(database, 3),
+      (database) => migrateTo(database, 4),
+      createV5Schema,
+    ]
+    for (const start of starts) {
+      const database = createDatabase()
+      start(database)
+      new DatabaseMigrator({ database } as never).migrate()
+      expect(schemaOf(database)).toEqual(expected)
+      expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+    }
+  })
+
+  it('refuses a database from a newer app without changing it', () => {
+    const database = createDatabase()
+    new DatabaseMigrator({ database } as never).migrate()
+    database.prepare('INSERT INTO schema_migrations(version, applied_at) VALUES (999, ?)').run('2030-01-01T00:00:00.000Z')
+    const before = schemaOf(database)
+    expect(() => new DatabaseMigrator({ database } as never).migrate()).toThrow('newer version of the app')
+    expect(schemaOf(database)).toEqual(before)
+  })
+
+  it('backfills change times in version 6 and keeps every focus row', () => {
+    const database = createDatabase()
+    migrateTo(database, 5)
+    const workspaceId = (database.prepare('SELECT id FROM workspaces').get() as { id: string }).id
+    const insertSession = database.prepare(`
+      INSERT INTO focus_sessions (id, workspace_id, kind, status, target_seconds, actual_seconds, started_at, ended_at, last_heartbeat_at, created_at)
+      VALUES (?, ?, 'focus', ?, 1800, 600, ?, ?, ?, ?)
+    `)
+    insertSession.run('ended', workspaceId, 'completed', '2026-02-04T10:00:00.000Z', '2026-02-04T10:30:00.000Z', '2026-02-04T10:29:00.000Z', '2026-02-04T10:00:00.000Z')
+    insertSession.run('running', workspaceId, 'running', '2026-02-05T10:00:00.000Z', null, '2026-02-05T10:10:00.000Z', '2026-02-05T10:00:00.000Z')
+    const insertInterval = database.prepare('INSERT INTO focus_intervals (id, session_id, started_at, ended_at, actual_seconds) VALUES (?, ?, ?, ?, ?)')
+    insertInterval.run('closed', 'ended', '2026-02-04T10:00:00.000Z', '2026-02-04T10:30:00.000Z', 1800)
+    insertInterval.run('open', 'running', '2026-02-05T10:00:00.000Z', null, null)
+
+    new DatabaseMigrator({ database } as never).migrate()
+
+    expect(database.prepare('SELECT id, status, actual_seconds, updated_at, deleted_at FROM focus_sessions ORDER BY id').all()).toEqual([
+      { id: 'ended', status: 'completed', actual_seconds: 600, updated_at: '2026-02-04T10:30:00.000Z', deleted_at: null },
+      { id: 'running', status: 'running', actual_seconds: 600, updated_at: '2026-02-05T10:10:00.000Z', deleted_at: null },
+    ])
+    expect(database.prepare('SELECT id, updated_at FROM focus_intervals ORDER BY id').all()).toEqual([
+      { id: 'closed', updated_at: '2026-02-04T10:30:00.000Z' },
+      { id: 'open', updated_at: '2026-02-05T10:00:00.000Z' },
+    ])
   })
 })

@@ -1,13 +1,19 @@
-import type { FocusDashboardMetrics } from '../../shared/domain'
-import type { FocusSessionRepository } from './FocusSessionRepository'
+import type { FocusDashboardMetrics, ReadSource } from '../../shared/domain'
+import { focusMetricsWindow, summarizeFocusMetrics } from '../../shared/focusAggregation'
+import type { ReadSourceSelector } from '../sources/ReadSourceSelector'
 
 export class FocusDashboardService {
   constructor(
-    private readonly sessionRepository: FocusSessionRepository,
+    private readonly sources: ReadSourceSelector,
     private readonly clock: () => Date = () => new Date(),
   ) {}
 
-  getMetrics(workspaceId: string, days: 7 | 30 | 90 = 30): FocusDashboardMetrics {
-    return this.sessionRepository.getDashboardMetrics(workspaceId, days, this.clock())
+  async getMetrics(workspaceId: string, days: 7 | 30 | 90 = 30, source: ReadSource = 'local'): Promise<FocusDashboardMetrics> {
+    const now = this.clock()
+    const { firstDay, todayStart, tomorrowStart } = focusMetricsWindow(days, now)
+    const reader = this.sources.for(source).focus
+    const intervals = await reader.listIntervals(workspaceId, firstDay, tomorrowStart)
+    const completedToday = await reader.countCompletedFocusSessions(workspaceId, todayStart, tomorrowStart)
+    return summarizeFocusMetrics(intervals.filter((interval) => interval.kind === 'focus'), completedToday, days, now)
   }
 }

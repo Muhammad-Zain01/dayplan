@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import type { TaskTemplate, TaskTemplateDraft, TaskTemplateRunResult } from '../../shared/domain'
+import * as z from 'zod/v4'
+import type { ReadSource, TaskTemplate, TaskTemplateDraft, TaskTemplateRunResult } from '../../shared/domain'
+import { TaskTemplateDraftSchema } from '../../shared/taskTemplateSchemas'
+import { nextUpdatedAt } from '../database/timestamps'
+import type { ReadSourceSelector } from '../sources/ReadSourceSelector'
 import type { TaskApplicationService } from '../tasks/TaskApplicationService'
 import type { WorkspaceApplicationService } from '../workspaces/WorkspaceApplicationService'
 import type { TaskTemplateRepository } from './TaskTemplateRepository'
@@ -7,41 +11,45 @@ import type { TaskTemplateRepository } from './TaskTemplateRepository'
 export class TaskTemplateService {
   constructor(
     private readonly repository: TaskTemplateRepository,
+    private readonly sources: ReadSourceSelector,
     private readonly taskService: TaskApplicationService,
     private readonly workspaceService: WorkspaceApplicationService,
+    private readonly onChange: () => void = () => undefined,
   ) {}
 
-  list(workspaceId: string): TaskTemplate[] {
+  async list(workspaceId: string, source: ReadSource = 'local'): Promise<TaskTemplate[]> {
     this.workspaceService.assertUsableWorkspace(workspaceId)
-    return this.repository.list(workspaceId)
+    return this.sources.for(source).templates.list(workspaceId)
   }
 
   create(workspaceId: string, draft: TaskTemplateDraft): TaskTemplate {
     this.workspaceService.assertUsableWorkspace(workspaceId)
     const normalized = this.validateDraft(draft)
     const now = new Date().toISOString()
-    return this.repository.save(workspaceId, { id: randomUUID(), ...normalized, createdAt: now, updatedAt: now })
+    return this.save(workspaceId, { id: randomUUID(), ...normalized, createdAt: now, updatedAt: now })
   }
 
   update(workspaceId: string, templateId: string, draft: TaskTemplateDraft): TaskTemplate {
     this.workspaceService.assertUsableWorkspace(workspaceId)
     const previous = this.requireTemplate(workspaceId, templateId)
     const normalized = this.validateDraft(draft)
-    return this.repository.save(workspaceId, { ...previous, ...normalized, updatedAt: new Date().toISOString() })
+    return this.save(workspaceId, { ...previous, ...normalized, updatedAt: nextUpdatedAt(previous.updatedAt, new Date()) })
   }
 
   delete(workspaceId: string, templateId: string): void {
     this.workspaceService.assertUsableWorkspace(workspaceId)
     if (!this.repository.delete(workspaceId, templateId)) throw new Error('The template could not be found.')
+    this.onChange()
   }
 
-  async run(workspaceId: string, templateId: string): Promise<TaskTemplateRunResult> {
+  async run(workspaceId: string, templateId: string, dueDate: string): Promise<TaskTemplateRunResult> {
     this.workspaceService.assertUsableWorkspace(workspaceId)
     const template = this.requireTemplate(workspaceId, templateId)
+    if (!z.iso.date().safeParse(dueDate).success) throw new Error('Choose a valid due date before running a template.')
     let createdCount = 0
-    for (const content of template.tasks) {
+    for (const { content, priority } of template.tasks) {
       try {
-        await this.taskService.createTask(workspaceId, { content })
+        await this.taskService.createTask(workspaceId, { content, priority, due_date: dueDate })
         createdCount += 1
       } catch (caught) {
         return {
@@ -54,6 +62,12 @@ export class TaskTemplateService {
     return { createdCount, totalCount: template.tasks.length }
   }
 
+  private save(workspaceId: string, template: TaskTemplate): TaskTemplate {
+    const saved = this.repository.save(workspaceId, template)
+    this.onChange()
+    return saved
+  }
+
   private requireTemplate(workspaceId: string, templateId: string): TaskTemplate {
     if (!/^[0-9a-f-]{36}$/i.test(templateId)) throw new Error('Choose a valid template.')
     const template = this.repository.get(workspaceId, templateId)
@@ -62,11 +76,8 @@ export class TaskTemplateService {
   }
 
   private validateDraft(draft: TaskTemplateDraft): TaskTemplateDraft {
-    const name = draft.name.trim()
-    const tasks = draft.tasks.map((task) => task.trim()).filter(Boolean)
-    if (!name || name.length > 80) throw new Error('Template name must be 1 to 80 characters.')
-    if (tasks.length < 1 || tasks.length > 50) throw new Error('Add between 1 and 50 tasks.')
-    if (tasks.some((task) => task.length > 500)) throw new Error('Each task must be 500 characters or less.')
-    return { name, tasks }
+    const result = TaskTemplateDraftSchema.safeParse(draft)
+    if (!result.success) throw new Error(result.error.issues[0]?.message ?? 'The template is invalid.')
+    return result.data
   }
 }

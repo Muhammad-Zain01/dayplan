@@ -1,9 +1,16 @@
 import { useState } from 'react'
-import { ArrowLeft, ArrowRight, CheckCircle2, LoaderCircle, ShieldCheck, UserRound } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, LoaderCircle, ShieldCheck } from 'lucide-react'
+import dayplanMarkDark from '../../../../assets/branding/dayplan-mark-dark.svg'
+import dayplanMarkLight from '../../../../assets/branding/dayplan-mark-light.svg'
 import type { FocusTimerPreferences, WorkspaceSetupStatus } from '../../../shared/domain'
 import { Button } from './ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from './ui/card'
+import { Card } from './ui/card'
+import { Field, Notice } from './ui/field'
 import { Input } from './ui/input'
+import { MinutesInput } from './MinutesInput'
+import { cn } from '@/lib/utils'
+
+const STEPS = ['Profile', 'Todoist', 'Focus']
 
 export function WorkspaceOnboarding({ setup, onComplete }: {
   setup: WorkspaceSetupStatus
@@ -76,40 +83,44 @@ export function WorkspaceOnboarding({ setup, onComplete }: {
     }
   }
 
-  return <main className="grid min-h-screen place-items-center bg-background px-5 py-10 text-foreground">
-    <div className="w-full max-w-[600px]">
-      <div className="mb-7 text-center"><div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10 text-primary"><UserRound size={22} /></div><div className="text-[11px] font-semibold uppercase tracking-[0.15em] text-primary">Welcome to Dayplan</div><h1 className="mt-2 text-3xl font-semibold tracking-[-0.04em]">Set up your workspace</h1><p className="mt-2 text-sm text-muted-foreground">A few details make this space yours. You can change them later.</p></div>
-      <div className="mb-3 flex items-center justify-center gap-2" aria-label={`Setup step ${step + 1} of 3`}>{[0, 1, 2].map((item) => <span key={item} className={`h-1.5 w-12 rounded-full ${item <= step ? 'bg-primary' : 'bg-border'}`} />)}</div>
-      <Card>
-        <CardHeader><CardTitle>{step === 0 ? 'Your profile and first workspace' : step === 1 ? 'Connect Todoist' : 'Choose your focus rhythm'}</CardTitle></CardHeader>
-        <CardContent className="grid gap-4">
+  return <main className="relative grid min-h-screen place-items-center overflow-hidden bg-background px-5 py-10 text-foreground">
+    <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-0 h-[420px] w-[720px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary opacity-[0.08] blur-3xl" />
+    <div className="animate-rise relative w-full max-w-[440px]">
+      <div className="mb-8 flex flex-col items-center text-center">
+        <img src={dayplanMarkLight} alt="" className="h-11 w-11 dark:hidden" />
+        <img src={dayplanMarkDark} alt="" className="hidden h-11 w-11 dark:block" />
+        <h1 className="mt-4 text-2xl font-semibold tracking-[-0.035em]">Welcome to Dayplan</h1>
+      </div>
+      <ol className="mb-4 flex items-center justify-center gap-2" aria-label={`Setup step ${step + 1} of 3`}>
+        {STEPS.map((label, index) => <li key={label} className="flex items-center gap-2">
+          <span className={cn('flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-medium transition-colors duration-300', index === step ? 'bg-foreground text-background' : index < step ? 'bg-primary-soft text-primary' : 'bg-secondary text-muted-foreground')}>
+            {index < step ? <Check size={11} strokeWidth={3} /> : <span className="tabular">{index + 1}</span>}{label}
+          </span>
+          {index < STEPS.length - 1 && <span className={cn('h-px w-5 transition-colors duration-300', index < step ? 'bg-primary' : 'bg-border')} />}
+        </li>)}
+      </ol>
+      <Card className="shadow-raised">
+        <div key={step} className="animate-rise grid gap-4 p-5">
           {step === 0 && <>
-            <label className="grid gap-1.5 text-xs font-medium">Your name<Input autoFocus maxLength={80} value={ownerName} onChange={(event) => setOwnerName(event.target.value)} placeholder="How Dayplan should address you" /></label>
-            <label className="grid gap-1.5 text-xs font-medium">First workspace<Input maxLength={80} value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} placeholder="Personal" /></label>
-            <p className="text-[11px] leading-5 text-muted-foreground">Your profile belongs to you and is shared across your workspaces. Workspaces remain private on this device.</p>
+            <Field label="Your name" htmlFor="onboarding-owner"><Input id="onboarding-owner" autoFocus maxLength={80} value={ownerName} onChange={(event) => setOwnerName(event.target.value)} placeholder="How Dayplan greets you" /></Field>
+            <Field label="First workspace" htmlFor="onboarding-workspace" hint="Your profile is shared across workspaces. Everything stays on this device."><Input id="onboarding-workspace" maxLength={80} value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} placeholder="Personal" /></Field>
           </>}
-          {step === 1 && <>
-            <p className="text-sm leading-6 text-muted-foreground">Connect this workspace to Todoist to bring in its tasks, projects, and labels. Dayplan tests the token before saving it.</p>
-            <label className="grid gap-1.5 text-xs font-medium">Todoist API token<Input autoFocus type="password" autoComplete="off" value={token} onChange={(event) => setToken(event.target.value)} placeholder="Paste your token" /></label>
-            <p className="text-[11px] leading-5 text-muted-foreground">Find it in Todoist → Settings → Integrations → Developer. The token stays in Dayplan’s local database. If you reuse this Todoist account in another workspace, both spaces will see the same remote tasks.</p>
-          </>}
-          {step === 2 && <>
-            <p className="text-sm leading-6 text-muted-foreground">Set defaults for focus sessions in <span className="font-medium text-foreground">{workspaceName}</span>. You can change these at any time.</p>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="grid gap-1.5 text-xs font-medium">Focus minutes<Input autoFocus type="number" min={1} max={240} value={focusMinutes} onChange={(event) => setFocusMinutes(event.target.value)} /></label>
-              <label className="grid gap-1.5 text-xs font-medium">Break minutes<Input type="number" min={1} max={120} value={breakMinutes} onChange={(event) => setBreakMinutes(event.target.value)} /></label>
-            </div>
-          </>}
-          {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
-          <div className="flex flex-wrap justify-between gap-2 border-t border-border/70 pt-4">
-            {step === 0 ? <span /> : <Button variant="outline" disabled={busy} onClick={() => { setError(null); setStep(step - 1) }}><ArrowLeft size={14} />Back</Button>}
-            {step === 0 && <Button disabled={busy} onClick={() => void continueFromIdentity()}>{busy ? <LoaderCircle size={14} className="animate-spin" /> : null}Continue<ArrowRight size={14} /></Button>}
-            {step === 1 && <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => { setError(null); setToken(''); setStep(2) }}>Connect later</Button><Button disabled={busy || !token.trim()} onClick={() => void connectTodoist()}>{busy ? <LoaderCircle size={14} className="animate-spin" /> : <ShieldCheck size={14} />}{busy ? 'Testing…' : 'Test and connect'}</Button></div>}
-            {step === 2 && <Button disabled={busy} onClick={() => void finish()}>{busy ? <LoaderCircle size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}{busy ? 'Finishing…' : 'Finish setup'}</Button>}
-          </div>
-        </CardContent>
+          {step === 1 && <Field label="Todoist API token" htmlFor="onboarding-token" hint="Todoist → Settings → Integrations → Developer. Tested before saving and stored in Dayplan’s local database.">
+            <Input id="onboarding-token" autoFocus type="password" autoComplete="off" value={token} onChange={(event) => setToken(event.target.value)} placeholder="Paste your token" />
+          </Field>}
+          {step === 2 && <div className="grid grid-cols-2 gap-3">
+            <Field label="Focus" htmlFor="onboarding-focus"><MinutesInput id="onboarding-focus" autoFocus min={1} max={240} value={focusMinutes} onChange={setFocusMinutes} /></Field>
+            <Field label="Break" htmlFor="onboarding-break"><MinutesInput id="onboarding-break" min={1} max={120} value={breakMinutes} onChange={setBreakMinutes} /></Field>
+          </div>}
+          {error && <Notice tone="error">{error}</Notice>}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/40 px-5 py-3">
+          {step === 0 ? <span /> : <Button variant="ghost" disabled={busy} onClick={() => { setError(null); setStep(step - 1) }}><ArrowLeft size={14} />Back</Button>}
+          {step === 0 && <Button disabled={busy} onClick={() => void continueFromIdentity()}>{busy && <LoaderCircle size={14} className="animate-spin" />}Continue<ArrowRight size={14} /></Button>}
+          {step === 1 && <div className="flex flex-wrap gap-2"><Button variant="ghost" disabled={busy} onClick={() => { setError(null); setToken(''); setStep(2) }}>Later</Button><Button disabled={busy || !token.trim()} onClick={() => void connectTodoist()}>{busy ? <LoaderCircle size={14} className="animate-spin" /> : <ShieldCheck size={14} />}{busy ? 'Testing…' : 'Connect'}</Button></div>}
+          {step === 2 && <Button disabled={busy} onClick={() => void finish()}>{busy ? <LoaderCircle size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}{busy ? 'Finishing…' : 'Finish'}</Button>}
+        </div>
       </Card>
-      <p className="mt-4 text-center text-[11px] text-muted-foreground">No accounts, invitations, or team members—just your private workspace.</p>
     </div>
   </main>
 }

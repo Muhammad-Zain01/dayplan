@@ -96,7 +96,7 @@ export class FocusTimerService {
     const elapsedSeconds = session.actualSeconds + (session.status === 'running' && session.activeIntervalStartedAt
       ? Math.max(0, Math.floor((now.getTime() - new Date(session.activeIntervalStartedAt).getTime()) / 1000))
       : 0)
-    this.sessionRepository.updateTargetSeconds(session.id, elapsedSeconds + minutes * 60)
+    this.sessionRepository.updateTargetSeconds(session.id, elapsedSeconds + minutes * 60, now)
     return this.publish(workspaceId)
   }
 

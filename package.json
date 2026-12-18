@@ -2,6 +2,7 @@
   "name": "dayplan",
   "version": "0.2.0",
   "private": true,
+  "dayplanVariant": "production",
   "description": "A local-first, AI-native desktop productivity app for macOS and Windows.",
   "author": {
     "name": "Muhammad Zain"
@@ -17,9 +18,12 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.renderer.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:dst": "vitest run --project dst",
     "package:mac": "npm run build && electron-builder --mac dmg -c.mac.identity=- -c.mac.hardenedRuntime=false --publish never",
     "package:mac:ci": "npm run build && electron-builder --mac dmg -c.mac.identity=null -c.mac.hardenedRuntime=false --publish never",
     "package:win": "npm run build && electron-builder --win nsis --publish never",
+    "package:test:mac": "npm run build && electron-builder --config electron-builder.test.config.cjs --mac dir -c.mac.identity=- -c.mac.hardenedRuntime=false --publish never",
+    "package:test:win": "npm run build && electron-builder --config electron-builder.test.config.cjs --win dir --publish never",
     "package": "npm run build && electron-builder --publish never",
     "postinstall": "electron-builder install-app-deps"
   },
@@ -27,6 +31,7 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@fontsource-variable/inter": "^5.3.0",
     "@modelcontextprotocol/node": "^2.0.0",
     "@modelcontextprotocol/server": "^2.0.0",
     "@radix-ui/react-dialog": "^1.1.15",
@@ -40,16 +45,19 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^0.554.0",
+    "pg": "^8.23.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "tailwind-merge": "^3.4.0",
     "zod": "^4.1.12"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@electron/rebuild": "^4.0.3",
     "@tailwindcss/vite": "^4.1.17",
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^24.10.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
     "@vitejs/plugin-react": "^5.1.1",
@@ -82,6 +90,10 @@
       {
         "from": "assets/branding/dayplan-tray.ico",
         "to": "dayplan-tray.ico"
+      },
+      {
+        "from": "assets/certificates/supabase-root-2021-ca.crt",
+        "to": "supabase-root-2021-ca.crt"
       }
     ],
     "asar": true,

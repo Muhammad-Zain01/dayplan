@@ -11,6 +11,7 @@ export class FocusTrayController {
   private readonly unsubscribe: () => void
 
   constructor(
+    private readonly displayName: string,
     iconPath: string,
     private readonly timerService: FocusTimerService,
     private readonly workspaceService: WorkspaceApplicationService,
@@ -20,7 +21,7 @@ export class FocusTrayController {
     if (icon.isEmpty()) throw new Error(`Dayplan tray icon could not be loaded: ${iconPath}`)
     if (process.platform === 'darwin') icon.setTemplateImage(true)
     this.tray = new Tray(icon)
-    this.tray.setToolTip('Dayplan')
+    this.tray.setToolTip(this.displayName)
 
     this.statusItem = new MenuItem({ label: 'No timer running' })
     const menu = new Menu()
@@ -44,8 +45,8 @@ export class FocusTrayController {
     menu.append(this.pauseItem)
     menu.append(this.endItem)
     menu.append(new MenuItem({ type: 'separator' }))
-    menu.append(new MenuItem({ label: 'Open Dayplan', click: this.onOpen }))
-    menu.append(new MenuItem({ label: 'Quit Dayplan', click: () => app.quit() }))
+    menu.append(new MenuItem({ label: `Open ${this.displayName}`, click: this.onOpen }))
+    menu.append(new MenuItem({ label: `Quit ${this.displayName}`, click: () => app.quit() }))
     this.tray.setContextMenu(menu)
     this.unsubscribe = this.timerService.subscribe((snapshot) => this.update(snapshot))
   }
@@ -64,7 +65,7 @@ export class FocusTrayController {
     this.statusItem.label = hasActiveSession ? `${mode}${workspaceName ? ` · ${workspaceName}` : ''} · ${state}` : snapshot.status === 'completed' ? `${mode} complete` : 'No timer running'
     this.pauseItem.label = snapshot.status === 'paused' ? 'Resume timer' : 'Pause timer'
     this.endItem.label = snapshot.status === 'ended_early' ? 'Timer ended' : 'End timer'
-    this.tray.setToolTip(hasActiveSession ? `Dayplan · ${mode}${workspaceName ? ` · ${workspaceName}` : ''} · ${state}` : 'Dayplan')
+    this.tray.setToolTip(hasActiveSession ? `${this.displayName} · ${mode}${workspaceName ? ` · ${workspaceName}` : ''} · ${state}` : this.displayName)
     if (process.platform === 'darwin') this.tray.setTitle(hasActiveSession ? remaining : '', { fontType: 'monospacedDigit' })
   }
 

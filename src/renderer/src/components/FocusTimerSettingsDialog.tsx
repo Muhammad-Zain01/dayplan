@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
-import { Settings2 } from 'lucide-react'
+import { LoaderCircle, Settings2 } from 'lucide-react'
 import type { FocusTimerPreferences } from '../../../shared/domain'
 import { Button } from './ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
-import { Input } from './ui/input'
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from './ui/dialog'
+import { Field, Notice } from './ui/field'
+import { MinutesInput } from './MinutesInput'
 
 export function FocusTimerSettingsDialog({ open, onOpenChange, preferences, onSave }: {
   open: boolean
@@ -37,28 +38,21 @@ export function FocusTimerSettingsDialog({ open, onOpenChange, preferences, onSa
   }
 
   return <Dialog open={open} onOpenChange={(nextOpen) => { if (!saving) onOpenChange(nextOpen) }}>
-    <DialogContent className="max-w-[420px]">
-      <div className="border-b border-border/70 px-6 py-5 pr-14">
-        <DialogTitle className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary"><Settings2 size={15} /></span>Timer settings</DialogTitle>
-        <DialogDescription className="mt-1.5">Choose the default focus interval and break length.</DialogDescription>
-      </div>
-      <div className="grid gap-4 px-6 py-5">
-        <div className="grid grid-cols-2 gap-3">
-          <label htmlFor="timer-settings-focus" className="grid gap-1.5 text-xs font-medium">Focus interval
-            <div className="relative"><Input id="timer-settings-focus" type="number" inputMode="numeric" min={1} max={240} step={1} className="h-10 pr-12" value={focusMinutes} onChange={(event) => setFocusMinutes(event.target.value)} /><span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">min</span></div>
-            <span className="font-normal text-muted-foreground">1–240 minutes</span>
-          </label>
-          <label htmlFor="timer-settings-break" className="grid gap-1.5 text-xs font-medium">Break length
-            <div className="relative"><Input id="timer-settings-break" type="number" inputMode="numeric" min={1} max={120} step={1} className="h-10 pr-12" value={breakMinutes} onChange={(event) => setBreakMinutes(event.target.value)} /><span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">min</span></div>
-            <span className="font-normal text-muted-foreground">1–120 minutes</span>
-          </label>
+    <DialogContent className="w-[min(92vw,400px)]">
+      <DialogHeader icon={<Settings2 size={16} />} title="Timer defaults" />
+      <form onSubmit={(event) => { event.preventDefault(); void save() }}>
+        <div className="grid gap-4 px-5 py-4">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Focus" htmlFor="timer-settings-focus" hint="1–240 min"><MinutesInput id="timer-settings-focus" min={1} max={240} value={focusMinutes} onChange={setFocusMinutes} /></Field>
+            <Field label="Break" htmlFor="timer-settings-break" hint="1–120 min"><MinutesInput id="timer-settings-break" min={1} max={120} value={breakMinutes} onChange={setBreakMinutes} /></Field>
+          </div>
+          {error && <Notice tone="error">{error}</Notice>}
         </div>
-        {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2.5 text-xs text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
-      </div>
-      <div className="flex justify-end gap-2 border-t border-border/70 px-6 py-4">
-        <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>Cancel</Button>
-        <Button disabled={saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save settings'}</Button>
-      </div>
+        <DialogFooter>
+          <Button type="button" variant="ghost" disabled={saving} onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button type="submit" disabled={saving}>{saving && <LoaderCircle size={14} className="animate-spin" />}Save</Button>
+        </DialogFooter>
+      </form>
     </DialogContent>
   </Dialog>
 }

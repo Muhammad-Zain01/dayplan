@@ -1,5 +1,7 @@
 import type Database from 'better-sqlite3'
 import type { TaskTemplate } from '../../shared/domain'
+import { nextUpdatedAt } from '../database/timestamps'
+import { TaskTemplateTasksSchema } from '../../shared/taskTemplateSchemas'
 
 interface TemplateRow {
   id: string
@@ -15,7 +17,7 @@ export class TaskTemplateRepository {
   list(workspaceId: string): TaskTemplate[] {
     const rows = this.database.prepare(`
       SELECT id, name, tasks_json, created_at, updated_at
-      FROM task_templates WHERE workspace_id = ? ORDER BY updated_at DESC, name COLLATE NOCASE
+      FROM task_templates WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC, name COLLATE NOCASE
     `).all(workspaceId) as TemplateRow[]
     return rows.map((row) => this.toTemplate(row))
   }
@@ -23,27 +25,33 @@ export class TaskTemplateRepository {
   get(workspaceId: string, templateId: string): TaskTemplate | null {
     const row = this.database.prepare(`
       SELECT id, name, tasks_json, created_at, updated_at
-      FROM task_templates WHERE workspace_id = ? AND id = ?
+      FROM task_templates WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL
     `).get(workspaceId, templateId) as TemplateRow | undefined
     return row ? this.toTemplate(row) : null
   }
 
   save(workspaceId: string, template: TaskTemplate): TaskTemplate {
-    this.database.prepare(`
+    const result = this.database.prepare(`
       INSERT INTO task_templates(id, workspace_id, name, tasks_json, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         name = excluded.name,
         tasks_json = excluded.tasks_json,
         updated_at = excluded.updated_at
-      WHERE task_templates.workspace_id = excluded.workspace_id
+      WHERE task_templates.workspace_id = excluded.workspace_id AND task_templates.deleted_at IS NULL
     `).run(template.id, workspaceId, template.name, JSON.stringify(template.tasks), template.createdAt, template.updatedAt)
+    if (result.changes === 0) throw new Error('The template could not be found.')
     return template
   }
 
-  delete(workspaceId: string, templateId: string): boolean {
-    return this.database.prepare('DELETE FROM task_templates WHERE workspace_id = ? AND id = ?')
-      .run(workspaceId, templateId).changes > 0
+  /** Keeps the row so the deletion can reach the backup. */
+  delete(workspaceId: string, templateId: string, now: Date = new Date()): boolean {
+    const template = this.get(workspaceId, templateId)
+    if (!template) return false
+    const deletedAt = nextUpdatedAt(template.updatedAt, now)
+    return this.database.prepare(`
+      UPDATE task_templates SET deleted_at = ?, updated_at = ? WHERE workspace_id = ? AND id = ? AND deleted_at IS NULL
+    `).run(deletedAt, deletedAt, workspaceId, templateId).changes > 0
   }
 
   private toTemplate(row: TemplateRow): TaskTemplate {
@@ -53,9 +61,8 @@ export class TaskTemplateRepository {
     } catch {
       throw new Error('Saved template data is invalid.')
     }
-    if (!Array.isArray(tasks) || !tasks.every((task) => typeof task === 'string')) {
-      throw new Error('Saved template data is invalid.')
-    }
-    return { id: row.id, name: row.name, tasks, createdAt: row.created_at, updatedAt: row.updated_at }
+    const result = TaskTemplateTasksSchema.safeParse(tasks)
+    if (!result.success) throw new Error('Saved template data is invalid.')
+    return { id: row.id, name: row.name, tasks: result.data, createdAt: row.created_at, updatedAt: row.updated_at }
   }
 }

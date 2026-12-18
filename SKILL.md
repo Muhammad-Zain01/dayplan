@@ -9,13 +9,13 @@ Read `AGENTS.md` and `ARCHITECTURE.md` before changing tool behavior. The Electr
 
 ## Current implementation
 
-The existing local MCP helper is started with `Dayplan --mcp` and communicates over stdio using the official TypeScript MCP SDK. The GUI can also run an opt-in Streamable HTTP server at `http://127.0.0.1:47631/mcp`, using the SDK handler and Node adapter. Its enabled preference is stored in SQLite, defaults to off, and is remembered across GUI launches. HTTP binds only to loopback and checks Host and Origin with the SDK guards. It has no authentication, so other local processes can read and change Todoist task data. Both transports compose the same Todoist application services and the SQLite-backed focus timer service. The GUI process observes timer changes made by stdio through SQLite and remains responsible for tray display and desktop notifications while open. Tool output and errors must never contain the Todoist token or local credential data. Stdio must not write logs or banners to stdout.
+The existing local MCP helper is started with `Dayplan --mcp` and communicates over stdio using the official TypeScript MCP SDK. The GUI can also run an opt-in Streamable HTTP server at `http://127.0.0.1:47631/mcp`, using the SDK handler and Node adapter. Its enabled preference is stored in SQLite, defaults to off, and is remembered across GUI launches. HTTP binds only to loopback and checks Host and Origin with the SDK guards. It has no authentication, so other local processes can read and change Todoist tasks, goals, and the timer. Both transports compose the same Todoist application services and the SQLite-backed focus timer service. The GUI process observes timer changes made by stdio through SQLite and remains responsible for tray display and desktop notifications while open. Tool output and errors must never contain the Todoist token or local credential data. Stdio must not write logs or banners to stdout.
 
 Todoist create, update, complete, and reopen operations, plus focus timer controls, execute immediately after schema validation. Only `todoist_delete_task` asks for a native Dayplan confirmation, and the dialog explains that Todoist also deletes subtasks. Keep this confirmation in the main process.
 
 ## Tool catalog
 
-The current tool catalog contains nineteen tools: one workspace-discovery tool, ten Todoist operations, and eight focus timer/statistics operations. Every Todoist and focus tool requires a `workspace_id` identifying an active workspace. Start with `workspace_list`; never assume the UI-selected workspace is the desired target.
+The current tool catalog contains twenty-six tools: one workspace-discovery tool, ten Todoist operations, eight focus timer/statistics operations, one calendar tool, five goal tools, and one review tool. Every tool except `workspace_list` requires a `workspace_id` identifying an active workspace. Start with `workspace_list`; never assume the UI-selected workspace is the desired target.
 
 | Tool | Description and inputs | Access |
 | --- | --- | --- |
@@ -38,6 +38,21 @@ The current tool catalog contains nineteen tools: one workspace-discovery tool, 
 | `focus_timer_resume` | Resume a paused timer owned by required `workspace_id`. | Executes immediately. |
 | `focus_timer_set_remaining` | Change remaining minutes of a timer in required `workspace_id`. Focus timers allow 1–240; breaks allow 1–120. | Executes immediately. |
 | `focus_timer_end` | End the active timer early in required `workspace_id` and save its actual active time. | Executes immediately. |
+| `focus_calendar_list` | List focus and break blocks and focus totals per local day in required `workspace_id`, from `from_date` to `to_date` (`YYYY-MM-DD`, both included, up to 43 days). | Read-only. |
+| `goals_list` | List goals with progress in required `workspace_id`. Without a period it returns this week, month, and year; with `period_type` (`week`, `month`, `year`) it returns that period, and `period_date` picks another one by any date inside it. | Read-only. |
+| `goal_create` | Create a goal in required `workspace_id` with `period_type`, `title`, `target_value`, and `unit`; optional `period_date` (any date inside the period), `priority` (Todoist 1–4), `deadline`, and `parent_goal_id`. | Executes immediately. |
+| `goal_update` | Change a goal by `goal_id` in required `workspace_id`. Omitted fields stay as they are; `parent_goal_id: null` removes the parent. Reviewed goals can't be changed. | Executes immediately. |
+| `goal_add_progress` | Add a progress entry to `goal_id` in required `workspace_id` with `amount`; optional `note` and `recorded_on` (defaults to today, inside the goal's period). The goal completes itself at its target. | Executes immediately. |
+| `goal_delete` | Delete a goal and its progress entries by `goal_id` in required `workspace_id`. Reviewed goals can't be deleted. | Executes immediately. |
+| `reviews_list_due` | List ended periods in required `workspace_id` that have goals and no review yet. | Read-only. |
+
+Examples, each with the `workspace_id` from `workspace_list`:
+
+- "How much did I focus last week?" → `focus_calendar_list` with `from_date: "2026-12-07"`, `to_date: "2026-12-13"`.
+- "Add a goal to write four posts this week" → `goal_create` with `period_type: "week"`, `title: "Write posts"`, `target_value: 4`, `unit: "posts"`.
+- "I finished one post" → find the goal with `goals_list`, then `goal_add_progress` with its `goal_id` and `amount: 1`.
+
+Weeks start on Monday. Completing a review and everything about the Supabase backup stay in the app and have no MCP tools. These tools always read and write local data.
 
 Todoist priority values map as follows: API `4` = P1 Urgent, `3` = P2 High, `2` = P3 Medium, `1` = P4 Normal. Do not invent IDs, project names, or labels; discover them first. These tools use the Todoist task due date and do not create deadlines or reminders.
 
@@ -56,14 +71,17 @@ Todoist priority values map as follows: API `4` = P1 Urgent, `3` = P2 High, `2` 
 
 Each module should own its application services and provide a focused MCP tool catalog to the central server. Add the UI and app use cases first, define narrow module-prefixed tools, classify each operation's risk, and cover it with unit and transport tests. Keep settings limited to integrations that actually exist. Never expose general shell execution, unrestricted filesystem access, arbitrary network access, or secrets through MCP.
 
-Dayplan is a single-owner local app with multiple workspaces. Use `workspace_list` to discover active workspace IDs. All task and focus MCP tools require the intended `workspace_id`; never infer it from the GUI selection. Archived and unknown workspaces are rejected. Workspace creation, profile changes, rename, archive, and restore are performed in the local UI, not through MCP. Reusing a Todoist token across workspaces exposes the same remote tasks in both.
+Dayplan is a single-owner local app with multiple workspaces. Use `workspace_list` to discover active workspace IDs. All other MCP tools require the intended `workspace_id`; never infer it from the GUI selection. Archived and unknown workspaces are rejected. Workspace creation, profile changes, rename, archive, and restore are performed in the local UI, not through MCP. Reusing a Todoist token across workspaces exposes the same remote tasks in both.
 
 The user-facing Tools workspace and its `ProductivityToolRegistry` are a separate UI catalog, not the MCP registry. Register built-in utility views there, implement behavior in a focused application service, and add MCP adapters only when AI access is useful. Both UI IPC and MCP adapters must call the same service.
+
+The built-in `task-templates` view edits each saved task's title and priority with a color-coded selector. Definitions store `{ content, priority }` records; API values 4, 3, 2, and 1 correspond to P1 Urgent, P2 High, P3 Medium, and P4 Normal. Migration v5 upgrades older title-only definitions to P4 Normal. Each run asks for an explicit due date; the narrow `runTaskTemplate(templateId, dueDate)` preload method and template application service require a valid `YYYY-MM-DD` date and create each task with its saved `content` and `priority` plus that `due_date`. Templates remain workspace-scoped and have no MCP tools.
 
 ## Security and reliability
 
 - Treat all model-provided arguments as untrusted; validate and bound them.
 - Store each Todoist token directly in SQLite `workspace_settings` keyed by workspace; do not pass tokens through MCP inputs, environment variables, arguments, logs, or outputs.
+- Never expose the Supabase connection string, its host, or sync controls through MCP.
 - Keep Todoist deletion confirmation in the Dayplan main process. Other validated MCP writes execute without a Dayplan approval dialog.
 - Keep diagnostics on stderr and protocol frames on stdout only.
 - Bind the local HTTP MCP server to `127.0.0.1`; do not expose it on LAN interfaces. Keep Host and Origin validation enabled.

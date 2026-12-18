@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AppearanceMode, DashboardMetrics, FocusDashboardMetrics, FocusTimerPreferences, FocusTimerSnapshot, McpHttpStatus, OwnerProfile, TaskDraft, TaskPatch, TaskTemplate, TaskTemplateDraft, TaskTemplateRunResult, TodoistLabel, TodoistProject, TodoistTask, WorkspaceSetupStatus, WorkspaceSummary } from '../shared/domain'
+import type { AppearanceMode, CompleteReviewInput, CurrentGoals, DashboardMetrics, DueReview, FocusCalendarRange, FocusDashboardMetrics, FocusTimerPreferences, FocusTimerSnapshot, GoalDraft, GoalProgressEntry, GoalWithProgress, McpHttpStatus, OwnerProfile, PeriodReview, ProgressEntryDraft, ReadSource, ReviewDraft, ReviewHistory, SupabaseConnectionStatus, SyncDifferenceReport, SyncStatus, TaskDraft, TaskPatch, TaskTemplate, TaskTemplateDraft, TaskTemplateRunResult, TodoistLabel, TodoistProject, TodoistTask, WorkspaceSetupStatus, WorkspaceSummary } from '../shared/domain'
+import type { PeriodType } from '../shared/period'
+import type { ReviewHistoryFilter } from '../shared/reviewSchemas'
 
 const dayplanApi = {
   listTasks: (projectId?: string): Promise<TodoistTask[]> => ipcRenderer.invoke('tasks:list', projectId ? { project_id: projectId } : {}),
@@ -13,11 +15,11 @@ const dayplanApi = {
   completeTask: (taskId: string): Promise<{ completed: true }> => ipcRenderer.invoke('tasks:complete', taskId),
   reopenTask: (taskId: string): Promise<{ reopened: true }> => ipcRenderer.invoke('tasks:reopen', taskId),
   deleteTask: (taskId: string): Promise<{ deleted: true; subtasks_also_deleted: true }> => ipcRenderer.invoke('tasks:delete', taskId),
-  listTaskTemplates: (): Promise<TaskTemplate[]> => ipcRenderer.invoke('templates:list'),
+  listTaskTemplates: (source: ReadSource = 'local'): Promise<TaskTemplate[]> => ipcRenderer.invoke('templates:list', { source }),
   createTaskTemplate: (draft: TaskTemplateDraft): Promise<TaskTemplate> => ipcRenderer.invoke('templates:create', draft),
   updateTaskTemplate: (templateId: string, draft: TaskTemplateDraft): Promise<TaskTemplate> => ipcRenderer.invoke('templates:update', { template_id: templateId, draft }),
   deleteTaskTemplate: (templateId: string): Promise<void> => ipcRenderer.invoke('templates:delete', templateId),
-  runTaskTemplate: (templateId: string): Promise<TaskTemplateRunResult> => ipcRenderer.invoke('templates:run', templateId),
+  runTaskTemplate: (templateId: string, dueDate: string): Promise<TaskTemplateRunResult> => ipcRenderer.invoke('templates:run', { template_id: templateId, due_date: dueDate }),
   getDashboardMetrics: (): Promise<DashboardMetrics> => ipcRenderer.invoke('dashboard:metrics'),
   getFocusTimerState: (): Promise<FocusTimerSnapshot> => ipcRenderer.invoke('focus-timer:get-state'),
   startFocusTimer: (minutes: number): Promise<FocusTimerSnapshot> => ipcRenderer.invoke('focus-timer:start-focus', minutes),
@@ -28,7 +30,45 @@ const dayplanApi = {
   endFocusTimer: (): Promise<FocusTimerSnapshot> => ipcRenderer.invoke('focus-timer:end'),
   getFocusTimerPreferences: (): Promise<FocusTimerPreferences> => ipcRenderer.invoke('focus-timer:get-preferences'),
   setFocusTimerPreferences: (preferences: FocusTimerPreferences): Promise<FocusTimerPreferences> => ipcRenderer.invoke('focus-timer:set-preferences', preferences),
-  getFocusDashboardMetrics: (days: 7 | 30 | 90): Promise<FocusDashboardMetrics> => ipcRenderer.invoke('focus-dashboard:metrics', days),
+  getFocusDashboardMetrics: (days: 7 | 30 | 90, source: ReadSource = 'local'): Promise<FocusDashboardMetrics> => ipcRenderer.invoke('focus-dashboard:metrics', { days, source }),
+  getFocusCalendar: (from: string, to: string, source: ReadSource = 'local'): Promise<FocusCalendarRange> => ipcRenderer.invoke('calendar:range', { from, to, source }),
+  listCurrentGoals: (source: ReadSource = 'local'): Promise<CurrentGoals> => ipcRenderer.invoke('goals:list-current', { source }),
+  listPeriodGoals: (periodType: PeriodType, periodStart: string, source: ReadSource = 'local'): Promise<GoalWithProgress[]> => ipcRenderer.invoke('goals:list-period', { periodType, periodStart, source }),
+  listGoalDeadlines: (from: string, to: string, source: ReadSource = 'local'): Promise<GoalWithProgress[]> => ipcRenderer.invoke('goals:list-deadlines', { from, to, source }),
+  listGoalProgress: (goalId: string, source: ReadSource = 'local'): Promise<GoalProgressEntry[]> => ipcRenderer.invoke('goals:list-progress', { goalId, source }),
+  createGoal: (draft: GoalDraft): Promise<GoalWithProgress> => ipcRenderer.invoke('goals:create', draft),
+  updateGoal: (goalId: string, draft: GoalDraft): Promise<GoalWithProgress> => ipcRenderer.invoke('goals:update', { goalId, draft }),
+  deleteGoal: (goalId: string): Promise<void> => ipcRenderer.invoke('goals:delete', { goalId }),
+  addGoalProgress: (goalId: string, entry: ProgressEntryDraft): Promise<GoalWithProgress> => ipcRenderer.invoke('goals:add-progress', { goalId, entry }),
+  removeGoalProgress: (goalId: string, entryId: string): Promise<GoalWithProgress> => ipcRenderer.invoke('goals:remove-progress', { goalId, entryId }),
+  listDueReviews: (): Promise<DueReview[]> => ipcRenderer.invoke('reviews:list-due'),
+  getReviewDraft: (periodType: PeriodType, periodStart: string): Promise<ReviewDraft> => ipcRenderer.invoke('reviews:get-draft', { periodType, periodStart }),
+  completeReview: (input: CompleteReviewInput): Promise<PeriodReview> => ipcRenderer.invoke('reviews:complete', input),
+  getReviewHistory: (filter: ReviewHistoryFilter, source: ReadSource = 'local'): Promise<ReviewHistory> => ipcRenderer.invoke('reviews:history', { ...filter, source }),
+  onReviewsDueChanged: (listener: (reviews: DueReview[]) => void): (() => void) => {
+    const handleDue = (_event: Electron.IpcRendererEvent, reviews: DueReview[]): void => listener(reviews)
+    ipcRenderer.on('reviews:due-changed', handleDue)
+    return () => ipcRenderer.removeListener('reviews:due-changed', handleDue)
+  },
+  getSupabaseConnectionStatus: (): Promise<SupabaseConnectionStatus> => ipcRenderer.invoke('sync:get-connection-status'),
+  saveSupabaseConnection: (connectionString: string): Promise<SupabaseConnectionStatus> => ipcRenderer.invoke('sync:save-connection', { connection_string: connectionString }),
+  testSupabaseConnection: (): Promise<SupabaseConnectionStatus> => ipcRenderer.invoke('sync:test-connection'),
+  disconnectSupabase: (): Promise<SupabaseConnectionStatus> => ipcRenderer.invoke('sync:disconnect'),
+  syncNow: (): Promise<SyncStatus> => ipcRenderer.invoke('sync:run-now'),
+  getSyncStatus: (): Promise<SyncStatus> => ipcRenderer.invoke('sync:get-status'),
+  confirmProjectUpload: (): Promise<SyncStatus> => ipcRenderer.invoke('sync:confirm-project-upload'),
+  checkSyncDifferences: (): Promise<SyncDifferenceReport> => ipcRenderer.invoke('sync:check-differences'),
+  repairSyncDifferences: (): Promise<SyncDifferenceReport> => ipcRenderer.invoke('sync:repair-differences'),
+  onSyncStatus: (listener: (status: SyncStatus) => void): (() => void) => {
+    const handleStatus = (_event: Electron.IpcRendererEvent, status: SyncStatus): void => listener(status)
+    ipcRenderer.on('sync:status', handleStatus)
+    return () => ipcRenderer.removeListener('sync:status', handleStatus)
+  },
+  onDataChanged: (listener: () => void): (() => void) => {
+    const handleChange = (): void => listener()
+    ipcRenderer.on('data:changed', handleChange)
+    return () => ipcRenderer.removeListener('data:changed', handleChange)
+  },
   onFocusTimerState: (listener: (snapshot: FocusTimerSnapshot) => void): (() => void) => {
     const handleState = (_event: Electron.IpcRendererEvent, snapshot: FocusTimerSnapshot): void => listener(snapshot)
     ipcRenderer.on('focus-timer:state', handleState)

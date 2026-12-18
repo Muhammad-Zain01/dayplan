@@ -11,14 +11,14 @@ export function SelectTrigger({ className, children, ...props }: ComponentProps<
   return (
     <SelectPrimitive.Trigger
       className={cn(
-        'group flex h-11 w-full items-center justify-between gap-3 rounded-xl border border-input bg-background px-3 text-left text-sm shadow-sm outline-none transition-colors hover:bg-accent/35 focus-visible:border-primary/45 focus-visible:ring-2 focus-visible:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-muted-foreground',
+        'group flex h-9 w-full items-center justify-between gap-2 rounded-[10px] border border-input bg-card px-3 text-left text-[13px] shadow-[0_1px_2px_rgb(0_0_0/0.03)] outline-none transition-[border-color,box-shadow] duration-150 hover:border-border-strong focus-visible:border-primary focus-visible:ring-[3px] focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-subtle-foreground data-[state=open]:border-primary data-[state=open]:ring-[3px] data-[state=open]:ring-ring',
         className,
       )}
       {...props}
     >
       {children}
       <SelectPrimitive.Icon asChild>
-        <ChevronDown size={15} className="shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180" />
+        <ChevronDown size={14} className="shrink-0 text-muted-foreground transition-transform duration-200 group-data-[state=open]:rotate-180" />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   )
@@ -29,7 +29,7 @@ export function SelectContent({ className, children, position = 'popper', ...pro
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         className={cn(
-          'z-[100] max-h-[var(--radix-select-content-available-height)] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-border/80 bg-card p-1.5 text-card-foreground shadow-xl shadow-slate-950/10 outline-none',
+          'overlay-surface z-[100] max-h-[var(--radix-select-content-available-height)] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-border bg-elevated p-1 text-card-foreground shadow-overlay outline-none',
           className,
         )}
         position={position}
@@ -45,20 +45,20 @@ export function SelectContent({ className, children, position = 'popper', ...pro
 }
 
 export function SelectLabel({ className, ...props }: ComponentProps<typeof SelectPrimitive.Label>) {
-  return <SelectPrimitive.Label className={cn('px-2.5 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground', className)} {...props} />
+  return <SelectPrimitive.Label className={cn('px-2 pb-1 pt-1.5 text-[11px] font-medium text-subtle-foreground', className)} {...props} />
 }
 
 export function SelectItem({ className, children, ...props }: ComponentProps<typeof SelectPrimitive.Item>) {
   return (
     <SelectPrimitive.Item
       className={cn(
-        'relative flex min-h-10 w-full cursor-default select-none items-center gap-2.5 rounded-lg py-2 pl-2.5 pr-9 text-sm outline-none transition-colors focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+        'relative flex h-8 w-full cursor-default select-none items-center gap-2 rounded-lg pl-2 pr-8 text-[13px] outline-none transition-colors data-[highlighted]:bg-accent data-[state=checked]:font-medium data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
         className,
       )}
       {...props}
     >
       {children}
-      <SelectPrimitive.ItemIndicator className="absolute right-2.5 inline-flex items-center justify-center text-primary"><Check size={14} strokeWidth={2.5} /></SelectPrimitive.ItemIndicator>
+      <SelectPrimitive.ItemIndicator className="absolute right-2 inline-flex items-center justify-center text-primary"><Check size={14} strokeWidth={2.5} /></SelectPrimitive.ItemIndicator>
     </SelectPrimitive.Item>
   )
 }

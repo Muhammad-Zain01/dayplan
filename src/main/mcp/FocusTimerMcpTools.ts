@@ -49,7 +49,7 @@ export class FocusTimerMcpTools {
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     }, async ({ workspace_id, days }) => {
       this.workspaceService.assertUsableWorkspace(workspace_id)
-      return this.result(this.dashboardService.getMetrics(workspace_id, days ?? 7))
+      return this.result(await this.dashboardService.getMetrics(workspace_id, days ?? 7))
     })
 
     server.registerTool('focus_timer_start_focus', {
