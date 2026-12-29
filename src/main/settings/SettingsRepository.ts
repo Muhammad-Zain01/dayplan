@@ -1,6 +1,6 @@
 import type { DatabaseService } from '../database/DatabaseService'
 
-export type SettingKey = 'appearance' | 'mcp_http_enabled'
+export type SettingKey = 'appearance' | 'mcp_http_enabled' | 'supabase_connection'
 
 export class SettingsRepository {
   constructor(private readonly databaseService: DatabaseService) {}

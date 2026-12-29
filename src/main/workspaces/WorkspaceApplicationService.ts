@@ -6,6 +6,7 @@ export class WorkspaceApplicationService {
   constructor(
     private readonly workspaceRepository: WorkspaceRepository,
     private readonly credentialService: CredentialService,
+    private readonly onChange: () => void = () => undefined,
   ) {}
 
   listWorkspaces(includeArchived = false): WorkspaceSummary[] {
@@ -52,30 +53,35 @@ export class WorkspaceApplicationService {
     const normalizedName = this.validateName(name)
     const workspace = this.workspaceRepository.create(normalizedName, true)
     this.workspaceRepository.setActive(workspace.id)
+    this.onChange()
     return this.getWorkspace(workspace.id)
   }
 
   renameWorkspace(workspaceId: string, name: string): WorkspaceSummary {
     this.assertUsableWorkspace(workspaceId)
     this.workspaceRepository.rename(workspaceId, this.validateName(name))
+    this.onChange()
     return this.getWorkspace(workspaceId)
   }
 
   archiveWorkspace(workspaceId: string): { archived: true; activeWorkspaceId: string } {
     this.assertUsableWorkspace(workspaceId)
     const activeWorkspaceId = this.workspaceRepository.archive(workspaceId)
+    this.onChange()
     return { archived: true, activeWorkspaceId }
   }
 
   restoreWorkspace(workspaceId: string): WorkspaceSummary {
     this.validateId(workspaceId)
     this.workspaceRepository.restore(workspaceId)
+    this.onChange()
     return this.getWorkspace(workspaceId)
   }
 
   selectWorkspace(workspaceId: string): WorkspaceSummary {
     this.assertUsableWorkspace(workspaceId)
     this.workspaceRepository.setActive(workspaceId)
+    this.onChange()
     return this.getWorkspace(workspaceId)
   }
 
@@ -89,6 +95,7 @@ export class WorkspaceApplicationService {
     const normalizedOwnerName = ownerName.trim()
     if (normalizedOwnerName.length < 1 || normalizedOwnerName.length > 80) throw new Error('Owner name must be 1 to 80 characters.')
     this.workspaceRepository.setInitialIdentity(normalizedOwnerName, this.validateName(workspaceName))
+    this.onChange()
   }
 
   completeInitialSetup(): void {

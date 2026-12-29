@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
+import { nextUpdatedAt } from '../database/timestamps'
 import type { OwnerProfile, WorkspaceSummary } from '../../shared/domain'
 
 interface WorkspaceRow {
@@ -48,7 +49,7 @@ export class WorkspaceRepository {
   rename(workspaceId: string, name: string): void {
     const result = this.database.prepare(`
       UPDATE workspaces SET name = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL
-    `).run(name, new Date().toISOString(), workspaceId)
+    `).run(name, this.nextChangeTime(workspaceId), workspaceId)
     if (result.changes !== 1) throw new Error('This workspace no longer exists or has been archived.')
   }
 
@@ -62,7 +63,7 @@ export class WorkspaceRepository {
     `)
     const setActive = this.database.prepare('UPDATE app_state SET active_workspace_id = ? WHERE id = 1')
     const archive = this.database.transaction(() => {
-      const result = update.run(now, now, workspaceId)
+      const result = update.run(now, this.nextChangeTime(workspaceId), workspaceId)
       if (result.changes !== 1) throw new Error('This workspace no longer exists or has already been archived.')
       const active = this.database.prepare('SELECT active_workspace_id FROM app_state WHERE id = 1').get() as { active_workspace_id: string }
       if (active.active_workspace_id !== workspaceId) return active.active_workspace_id
@@ -77,7 +78,7 @@ export class WorkspaceRepository {
   restore(workspaceId: string): void {
     const result = this.database.prepare(`
       UPDATE workspaces SET archived_at = NULL, updated_at = ? WHERE id = ? AND archived_at IS NOT NULL
-    `).run(new Date().toISOString(), workspaceId)
+    `).run(this.nextChangeTime(workspaceId), workspaceId)
     if (result.changes !== 1) throw new Error('This workspace is not archived or no longer exists.')
   }
 
@@ -103,7 +104,7 @@ export class WorkspaceRepository {
     const finish = this.database.transaction(() => {
       this.database.prepare('UPDATE app_state SET initial_setup_required = 0 WHERE id = 1').run()
       this.database.prepare('UPDATE workspaces SET onboarding_completed_at = COALESCE(onboarding_completed_at, ?), updated_at = ? WHERE id = ?')
-        .run(now, now, this.getActiveId())
+        .run(now, this.nextChangeTime(this.getActiveId()), this.getActiveId())
     })
     finish()
   }
@@ -127,7 +128,7 @@ export class WorkspaceRepository {
       const activeWorkspaceId = this.getActiveId()
       const result = this.database.prepare(`
         UPDATE workspaces SET name = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL
-      `).run(workspaceName, now, activeWorkspaceId)
+      `).run(workspaceName, this.nextChangeTime(activeWorkspaceId), activeWorkspaceId)
       if (result.changes !== 1) throw new Error('The first workspace could not be saved.')
     })
     save.immediate()
@@ -137,8 +138,12 @@ export class WorkspaceRepository {
     const now = new Date().toISOString()
     const result = this.database.prepare(`
       UPDATE workspaces SET onboarding_completed_at = ?, updated_at = ? WHERE id = ? AND archived_at IS NULL
-    `).run(now, now, workspaceId)
+    `).run(now, this.nextChangeTime(workspaceId), workspaceId)
     if (result.changes !== 1) throw new Error('This workspace no longer exists or has been archived.')
+  }
+
+  private nextChangeTime(workspaceId: string): string {
+    return nextUpdatedAt(this.get(workspaceId)?.updatedAt, new Date())
   }
 
   private toSummary(row: WorkspaceRow): WorkspaceSummary {

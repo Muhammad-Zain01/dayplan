@@ -1,6 +1,6 @@
 import type { McpHttpStatus } from '../../shared/domain'
 import type { SettingsApplicationService } from '../settings/SettingsApplicationService'
-import { MCP_HTTP_URL, McpHttpServer } from './McpHttpServer'
+import { MCP_HTTP_PORT, McpHttpServer, mcpHttpUrl } from './McpHttpServer'
 import type { McpServer } from '@modelcontextprotocol/server'
 
 export interface McpHttpServerControl {
@@ -18,7 +18,8 @@ export class McpHttpService {
   constructor(
     private readonly settingsService: SettingsApplicationService,
     private readonly createMcpServer: () => McpServer,
-    private readonly createHttpServer: () => McpHttpServerControl = () => new McpHttpServer(createMcpServer),
+    private readonly createHttpServer: (port: number) => McpHttpServerControl = (port) => new McpHttpServer(createMcpServer, { port }),
+    private readonly port: number = MCP_HTTP_PORT,
   ) {}
 
   async initialize(): Promise<McpHttpStatus> {
@@ -40,7 +41,7 @@ export class McpHttpService {
     return {
       enabled: this.enabled,
       running: this.server?.isRunning ?? false,
-      url: this.server?.url ?? MCP_HTTP_URL,
+      url: this.server?.url ?? mcpHttpUrl(this.port),
       error: this.error,
     }
   }
@@ -51,7 +52,7 @@ export class McpHttpService {
 
   private async start(): Promise<void> {
     this.error = null
-    this.server ??= this.createHttpServer()
+    this.server ??= this.createHttpServer(this.port)
     try {
       await this.server.start()
     } catch (error) {
@@ -73,10 +74,10 @@ export class McpHttpService {
       ? error.code
       : undefined
     if (code === 'EADDRINUSE') {
-      return 'Port 47631 is already in use. Close the other process using it, then turn the MCP server off and on again.'
+      return `Port ${this.port} is already in use. Close the other process using it, then turn the MCP server off and on again.`
     }
     if (code === 'EACCES' || code === 'EPERM') {
-      return 'Dayplan cannot open port 47631. Check local network permissions, then restart Dayplan.'
+      return `Dayplan cannot open port ${this.port}. Check local network permissions, then restart Dayplan.`
     }
     return 'Dayplan could not start the local MCP server. Restart Dayplan and try again.'
   }

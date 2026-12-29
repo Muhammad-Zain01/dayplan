@@ -48,10 +48,6 @@ export class DashboardService {
       dueToday,
       overdue: overdueTasks.length,
       completedToday: completed.filter((task) => this.localDateKey(new Date(task.completed_at ?? '')) === today).length,
-      upcoming: tasks
-        .filter((task) => task.due?.date && task.due.date >= today)
-        .sort((left, right) => (left.due?.date ?? '').localeCompare(right.due?.date ?? ''))
-        .slice(0, 5),
       recentCompletions,
       completionsByWeekday,
       activeTasksByPriority: [...priorityCounts].map(([priority, count]) => ({ priority, count })),

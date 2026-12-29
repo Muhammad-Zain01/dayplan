@@ -24,6 +24,22 @@ describe('FocusTimerService', () => {
     directory = null
   })
 
+  it('keeps edited activities and task links across recovery, completion and repeat', () => {
+    let now = new Date(2026, 5, 4, 9)
+    timer = createTimer(() => now)
+    const first = timer.startFocus(WORKSPACE_ID, 5, 'Draft', 'task_1')
+    expect(timer.editActivity(WORKSPACE_ID, first.sessionId ?? '', 'Review')).toMatchObject({activity:'Review',taskId:'task_1'})
+    now = new Date(now.getTime()+20000)
+    timer.dispose()
+    if(!database) throw new Error('Missing test database')
+    timer = new FocusTimerService(new FocusSessionRepository((database as DatabaseService).database),{notifyCompletion:()=>undefined},()=>now)
+    expect(timer.getSnapshot(WORKSPACE_ID)).toMatchObject({activity:'Review',status:'paused'})
+    timer.resume(WORKSPACE_ID)
+    now = new Date(now.getTime()+300000)
+    expect(timer.getSnapshot(WORKSPACE_ID)).toMatchObject({status:'completed',activity:'Review'})
+    expect(timer.startFocus(WORKSPACE_ID,5,'Review').sessionId).not.toBe(first.sessionId)
+  })
+
   it('counts active time, preserves pause/resume, and records early ending', () => {
     let now = new Date(2026, 5, 4, 9, 0, 0)
     timer = createTimer(() => now)

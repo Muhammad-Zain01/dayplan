@@ -5,7 +5,9 @@ import { hostHeaderValidation, originValidation, toNodeHandler } from '@modelcon
 export const MCP_HTTP_HOST = '127.0.0.1'
 export const MCP_HTTP_PORT = 47631
 export const MCP_HTTP_PATH = '/mcp'
-export const MCP_HTTP_URL = `http://${MCP_HTTP_HOST}:${MCP_HTTP_PORT}${MCP_HTTP_PATH}`
+export function mcpHttpUrl(port: number): string {
+  return `http://${MCP_HTTP_HOST}:${port}${MCP_HTTP_PATH}`
+}
 
 export interface McpHttpServerOptions {
   host?: string
@@ -17,12 +19,14 @@ export interface McpHttpServerOptions {
 export class McpHttpServer {
   private server: Server | null = null
   private handler: McpHttpHandler | null = null
-  private endpointUrl = MCP_HTTP_URL
+  private endpointUrl: string
 
   constructor(
     private readonly createMcpServer: () => McpServer,
     private readonly options: McpHttpServerOptions = {},
-  ) {}
+  ) {
+    this.endpointUrl = this.configuredUrl()
+  }
 
   get url(): string {
     return this.endpointUrl
@@ -93,7 +97,7 @@ export class McpHttpServer {
     const server = this.server
     this.handler = null
     this.server = null
-    this.endpointUrl = MCP_HTTP_URL
+    this.endpointUrl = this.configuredUrl()
     const serverClosed = server?.listening
       ? new Promise<void>((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve())
@@ -105,6 +109,10 @@ export class McpHttpServer {
     } finally {
       await serverClosed
     }
+  }
+
+  private configuredUrl(): string {
+    return mcpHttpUrl(this.options.port ?? MCP_HTTP_PORT)
   }
 
   private listen(server: Server, host: string, port: number): Promise<void> {

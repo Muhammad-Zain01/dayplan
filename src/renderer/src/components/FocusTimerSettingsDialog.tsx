@@ -1,11 +1,19 @@
 import { useEffect, useState } from 'react'
-import { Settings2 } from 'lucide-react'
+import { LoaderCircle, Settings2 } from 'lucide-react'
 import type { FocusTimerPreferences } from '../../../shared/domain'
+import { presets } from '@/modules/focus/ActivityDialog'
+import { Input, Textarea } from './ui/input'
 import { Button } from './ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
-import { Input } from './ui/input'
+import { Dialog, DialogContent, DialogFooter, DialogHeader } from './ui/dialog'
+import { Field, Notice } from './ui/field'
+import { MinutesInput } from './MinutesInput'
 
-export function FocusTimerSettingsDialog({ open, onOpenChange, preferences, onSave }: {
+export function FocusTimerSettingsDialog({
+  open,
+  onOpenChange,
+  preferences,
+  onSave,
+}: {
   open: boolean
   onOpenChange: (open: boolean) => void
   preferences: FocusTimerPreferences
@@ -13,11 +21,17 @@ export function FocusTimerSettingsDialog({ open, onOpenChange, preferences, onSa
 }) {
   const [focusMinutes, setFocusMinutes] = useState(String(preferences.focusMinutes))
   const [breakMinutes, setBreakMinutes] = useState(String(preferences.breakMinutes))
+  const [options, setOptions] = useState(preferences)
+  const [favorites, setFavorites] = useState('')
+  const [saved, setSaved] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
+    setOptions(preferences)
+    setFavorites((preferences.favorites ?? presets).join(', '))
+    setSaved(preferences.savedActivities?.join('\n') ?? '')
     setFocusMinutes(String(preferences.focusMinutes))
     setBreakMinutes(String(preferences.breakMinutes))
     setError(null)
@@ -27,7 +41,20 @@ export function FocusTimerSettingsDialog({ open, onOpenChange, preferences, onSa
     setSaving(true)
     setError(null)
     try {
-      await onSave({ focusMinutes: Number(focusMinutes), breakMinutes: Number(breakMinutes) })
+      if (options.startMode === 'default' && !options.defaultActivity?.trim()) throw new Error('Enter a default activity.')
+      const values = [...new Set(favorites.split(',').map(Number))]
+      if (values.length > 12 || values.some((n) => !Number.isInteger(n) || n < 1 || n > 240))
+        throw new Error('Enter up to 12 durations from 1 to 240 minutes.')
+      const labels = [
+        ...new Set(
+          saved
+            .split('\n')
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ),
+      ]
+      if (labels.length > 30 || labels.some((s) => s.length > 200)) throw new Error('Save up to 30 activities of 200 characters each.')
+      await onSave({ ...options, favorites: values, savedActivities: labels, focusMinutes: Number(focusMinutes), breakMinutes: Number(breakMinutes) })
       onOpenChange(false)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Timer settings could not be saved.')
@@ -36,29 +63,84 @@ export function FocusTimerSettingsDialog({ open, onOpenChange, preferences, onSa
     }
   }
 
-  return <Dialog open={open} onOpenChange={(nextOpen) => { if (!saving) onOpenChange(nextOpen) }}>
-    <DialogContent className="max-w-[420px]">
-      <div className="border-b border-border/70 px-6 py-5 pr-14">
-        <DialogTitle className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 text-primary"><Settings2 size={15} /></span>Timer settings</DialogTitle>
-        <DialogDescription className="mt-1.5">Choose the default focus interval and break length.</DialogDescription>
-      </div>
-      <div className="grid gap-4 px-6 py-5">
-        <div className="grid grid-cols-2 gap-3">
-          <label htmlFor="timer-settings-focus" className="grid gap-1.5 text-xs font-medium">Focus interval
-            <div className="relative"><Input id="timer-settings-focus" type="number" inputMode="numeric" min={1} max={240} step={1} className="h-10 pr-12" value={focusMinutes} onChange={(event) => setFocusMinutes(event.target.value)} /><span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">min</span></div>
-            <span className="font-normal text-muted-foreground">1–240 minutes</span>
-          </label>
-          <label htmlFor="timer-settings-break" className="grid gap-1.5 text-xs font-medium">Break length
-            <div className="relative"><Input id="timer-settings-break" type="number" inputMode="numeric" min={1} max={120} step={1} className="h-10 pr-12" value={breakMinutes} onChange={(event) => setBreakMinutes(event.target.value)} /><span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">min</span></div>
-            <span className="font-normal text-muted-foreground">1–120 minutes</span>
-          </label>
-        </div>
-        {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2.5 text-xs text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
-      </div>
-      <div className="flex justify-end gap-2 border-t border-border/70 px-6 py-4">
-        <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>Cancel</Button>
-        <Button disabled={saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save settings'}</Button>
-      </div>
-    </DialogContent>
-  </Dialog>
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!saving) onOpenChange(nextOpen)
+      }}
+    >
+      <DialogContent className="w-[min(92vw,400px)]">
+        <DialogHeader icon={<Settings2 size={16} />} title="Timer defaults" />
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            void save()
+          }}
+        >
+          <div className="grid gap-4 px-5 py-4">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Focus" htmlFor="timer-settings-focus" hint="1–240 min">
+                <MinutesInput id="timer-settings-focus" min={1} max={240} value={focusMinutes} onChange={setFocusMinutes} />
+              </Field>
+              <Field label="Break" htmlFor="timer-settings-break" hint="1–120 min">
+                <MinutesInput id="timer-settings-break" min={1} max={120} value={breakMinutes} onChange={setBreakMinutes} />
+              </Field>
+            </div>
+            <Field label="Favorite minutes" htmlFor="favorites">
+              <Input id="favorites" value={favorites} onChange={(e) => setFavorites(e.target.value)} />
+            </Field>
+            <Field label="When starting focus" htmlFor="start-mode">
+              <select
+                className="h-9 w-full rounded-lg border border-border bg-card px-2 text-sm"
+                id="start-mode"
+                value={options.startMode ?? 'ask'}
+                onChange={(e) => {
+                  const startMode = e.target.value
+                  if (startMode === 'ask' || startMode === 'previous' || startMode === 'blank' || startMode === 'default')
+                    setOptions({ ...options, startMode })
+                }}
+              >
+                <option value="ask">Ask every time</option>
+                <option value="previous">Reuse last named activity</option>
+                <option value="blank">Leave blank</option>
+                <option value="default">Use default activity</option>
+              </select>
+            </Field>
+            <Field label="Default activity" htmlFor="default-label">
+              <Input
+                id="default-label"
+                maxLength={200}
+                required={options.startMode === 'default'}
+                value={options.defaultActivity ?? ''}
+                onChange={(e) => setOptions({ ...options, defaultActivity: e.target.value })}
+              />
+            </Field>
+            <Field label="Saved activities" htmlFor="saved-labels" hint="One per line">
+              <Textarea id="saved-labels" value={saved} onChange={(e) => setSaved(e.target.value)} />
+            </Field>
+            <Field label="Daily target in minutes" htmlFor="daily-target" hint="0 disables">
+              <Input
+                id="daily-target"
+                type="number"
+                min={0}
+                max={1440}
+                value={options.dailyTarget ?? 0}
+                onChange={(e) => setOptions({ ...options, dailyTarget: Number(e.target.value) })}
+              />
+            </Field>
+            {error && <Notice tone="error">{error}</Notice>}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="ghost" disabled={saving} onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving && <LoaderCircle size={14} className="animate-spin" />}Save
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
 }
