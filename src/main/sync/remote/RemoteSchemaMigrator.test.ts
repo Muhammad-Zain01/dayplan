@@ -15,34 +15,34 @@ describe('RemoteSchemaMigrator', () => {
   it('creates the backup once and keeps its marker', async () => {
     const migrator = new RemoteSchemaMigrator()
     expect(await migrator.inspect(remote)).toEqual({ schemaVersion: 0, marker: null })
-    expect(await migrator.migrate(remote, MARKER)).toEqual({ schemaVersion: 1, marker: MARKER })
-    expect(await migrator.migrate(remote, OTHER_MARKER)).toEqual({ schemaVersion: 1, marker: MARKER })
-    expect(await migrator.inspect(remote)).toEqual({ schemaVersion: 1, marker: MARKER })
+    expect(await migrator.migrate(remote, MARKER)).toEqual({ schemaVersion: 5, marker: MARKER })
+    expect(await migrator.migrate(remote, OTHER_MARKER)).toEqual({ schemaVersion: 5, marker: MARKER })
+    expect(await migrator.inspect(remote)).toEqual({ schemaVersion: 5, marker: MARKER })
   })
 
   it('applies later versions in order and only once', async () => {
     await new RemoteSchemaMigrator().migrate(remote, MARKER)
     const migrator = new RemoteSchemaMigrator([
       ...REMOTE_MIGRATIONS,
-      { version: 2, statements: ['CREATE TABLE dayplan.later (id integer)'] },
-      { version: 3, statements: ['ALTER TABLE dayplan.later ADD COLUMN extra text'] },
+      { version: 6, statements: ['CREATE TABLE dayplan.later (id integer)'] },
+      { version: 7, statements: ['ALTER TABLE dayplan.later ADD COLUMN extra text'] },
     ])
     await migrator.migrate(remote, MARKER)
     await migrator.migrate(remote, MARKER)
-    expect(await remote.admin('SELECT version FROM dayplan.schema_migrations ORDER BY version')).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }])
+    expect(await remote.admin('SELECT version FROM dayplan.schema_migrations ORDER BY version')).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }, { version: 4 }, { version: 5 }, { version: 6 }, { version: 7 }])
     await expect(new RemoteSchemaMigrator().inspect(remote)).rejects.toMatchObject({ code: 'schema_too_new' })
     await expect(new RemoteSchemaMigrator().migrate(remote, MARKER)).rejects.toMatchObject({ code: 'schema_too_new' })
   })
 
   it('changes nothing when a migration fails', async () => {
-    const broken = new RemoteSchemaMigrator([...REMOTE_MIGRATIONS, { version: 2, statements: ['SELECT broken'] }])
+    const broken = new RemoteSchemaMigrator([...REMOTE_MIGRATIONS, { version: 6, statements: ['SELECT broken'] }])
     await expect(broken.migrate(remote, MARKER)).rejects.toMatchObject({ code: 'schema_damaged' })
     expect(await remote.admin("SELECT 1 FROM pg_namespace WHERE nspname = 'dayplan'")).toEqual([])
   })
 
   it('works in a schema prepared for a dedicated role', async () => {
     await remote.admin('CREATE SCHEMA dayplan')
-    await expect(new RemoteSchemaMigrator().migrate(remote, MARKER)).resolves.toMatchObject({ schemaVersion: 1 })
+    await expect(new RemoteSchemaMigrator().migrate(remote, MARKER)).resolves.toMatchObject({ schemaVersion: 5 })
   })
 
   it('keeps the tables private', async () => {

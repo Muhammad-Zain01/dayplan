@@ -23,7 +23,7 @@ const productivityToolRegistry = new ProductivityToolRegistry([{
   supportsBackupView: true,
 }])
 
-const TODOIST_SECTIONS: ReadonlySet<AppSection> = new Set(['dashboard', 'today', 'tasks', 'analytics'])
+const TODOIST_SECTIONS: ReadonlySet<AppSection> = new Set(['dashboard', 'today', 'tasks'])
 
 interface AppPageRouterProps {
   section: AppSection

@@ -1,3 +1,4 @@
+import { goalDraft } from '../../testing/goalFixtures'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FocusCalendarService } from '../../calendar/FocusCalendarService'
 import { FocusDashboardService } from '../../focus/FocusDashboardService'
@@ -34,13 +35,43 @@ function services() {
     calendar: new FocusCalendarService(sources, fixture.workspaces, clock),
     dashboard: new FocusDashboardService(sources, clock),
     goals: new GoalService(database, fixture.goals, fixture.progress, sources, fixture.workspaces, undefined, clock),
-    reviews: new ReviewService(database, fixture.reviews, fixture.goals, sources, fixture.workspaces, undefined, clock),
+    reviews: new ReviewService(database, fixture.reviews, fixture.goals, fixture.progress, sources, fixture.workspaces, undefined, clock),
   }
 }
 
 const withoutRefresh = (value: object): object => ({ ...value, refreshedAt: '' })
 
 describe('Supabase readers', () => {
+  it('return the same checklist, ticks, and progress', async () => {
+    const { goals } = services()
+    const goal = fixture.service.create(WORKSPACE_ID, goalDraft({ title: 'English', measure: 'checklist', checklist: [{ name: 'Grammar', weight: 60 }, { name: 'Speaking' }] }))
+    fixture.service.setChecklistItem(WORKSPACE_ID, goal.id, goal.checklist![1]!.id, true)
+    await fixture.sync.run()
+
+    const period = { periodType: 'week', periodStart: '2026-12-14' } as const
+    const remoteGoal = (await goals.list(WORKSPACE_ID, period, 'supabase')).find((candidate) => candidate.id === goal.id)
+    expect(remoteGoal).toMatchObject({ checklist: goal.checklist, progress: { value: 40, doneItemIds: [goal.checklist![1]!.id] } })
+    expect(await goals.listProgress(WORKSPACE_ID, goal.id, 'supabase')).toEqual(await goals.listProgress(WORKSPACE_ID, goal.id, 'local'))
+  })
+
+  it('return the same stages, percentages, and supporting goals', async () => {
+    const { goals } = services()
+    const stages = ['A1', 'A2', 'B1'].map((name) => ({ name, date: null }))
+    const main = fixture.service.create(WORKSPACE_ID, goalDraft({ title: 'German', type: 'primary', measure: 'stages', stages }))
+    const helper = fixture.service.create(WORKSPACE_ID, goalDraft({ title: 'Course', measure: 'percentage', parentGoalId: main.id }))
+    fixture.service.addProgress(WORKSPACE_ID, main.id, { amount: 1, recordedOn: '2026-12-18' })
+    for (const amount of [70, 30]) {
+      fixture.service.addProgress(WORKSPACE_ID, helper.id, { amount, recordedOn: '2026-12-18' })
+      fixture.now = new Date(fixture.now.getTime() + 1000)
+    }
+    expect(await fixture.sync.run()).toBe('completed')
+
+    const period = { periodType: 'week' as const, periodStart: '2026-12-14' }
+    const local = await goals.list(WORKSPACE_ID, period)
+    expect(local.find((goal) => goal.id === main.id)?.linked.map((goal) => goal.progress.value)).toEqual([30])
+    expect(await goals.list(WORKSPACE_ID, period, 'supabase')).toEqual(local)
+  })
+
   it('return exactly what the local readers return', async () => {
     const { calendar, dashboard, goals, reviews, sources } = services()
     const range = { from: new Date(2026, 11, 1).toISOString(), to: new Date(2027, 0, 5).toISOString() }

@@ -22,6 +22,27 @@ const at = (day: number, hour: number, minute = 0): Date => new Date(2026, 11, d
 const range = (fromDay: number, toDay: number) => ({ from: at(fromDay, 0).toISOString(), to: at(toDay, 0).toISOString() })
 
 describe('FocusCalendarService', () => {
+  it('renames matching activities only in their workspace and queues each edit', async () => {
+    const ids = [WORKSPACE_ID, WORKSPACE_ID, OTHER_WORKSPACE_ID].map((workspace, i) => {
+      const session = repository.createSession(workspace, 'focus', 300, at(17, i), 'Draft', 'task1')
+      repository.completeSession(session.id, at(17, i, 5))
+      return session.id
+    })
+    const first = ids[0] ?? ''
+    expect(() => repository.editActivity(OTHER_WORKSPACE_ID, first, 'Wrong', false, NOW)).toThrow()
+    const before = testDatabase.database.prepare('SELECT value FROM sync_sequence').pluck().get() as number
+    repository.editActivity(WORKSPACE_ID, first, 'Review', true, NOW)
+    expect(testDatabase.database.prepare('SELECT value FROM sync_sequence').pluck().get()).toBe(before + 2)
+    expect(repository.recentActivities(WORKSPACE_ID)).toEqual(['Review'])
+    expect(repository.recentActivities(OTHER_WORKSPACE_ID)).toEqual(['Draft'])
+    const result = await service.getActivityRange(WORKSPACE_ID, range(1,19))
+    expect(result.blocks).toHaveLength(2)
+    expect(result.blocks[0]).toMatchObject({ activity: 'Review', taskId: 'task1', session: { seconds: 300 } })
+    const dashboard = new FocusDashboardService(new ReadSourceSelector({focus:repository} as never),()=>NOW)
+    expect((await dashboard.getMetrics(WORKSPACE_ID,7)).activities).toEqual([{activity:'Review',seconds:600,sessions:2}])
+    await expect(service.getActivityRange(WORKSPACE_ID,range(1,734))).rejects.toThrow('732 days')
+  })
+
   it('shows a 25-minute session paused once as two blocks with a gap', async () => {
     const session = repository.createSession(WORKSPACE_ID, 'focus', 25 * 60, at(17, 9))
     repository.pauseSession(session.id, at(17, 9, 10))

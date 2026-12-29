@@ -1,4 +1,5 @@
 import { McpServer } from '@modelcontextprotocol/server'
+import { Activity, TaskLink } from '../../shared/activitySchemas'
 import * as z from 'zod/v4'
 import type { FocusDashboardService } from '../focus/FocusDashboardService'
 import type { FocusTimerService } from '../focus/FocusTimerService'
@@ -7,7 +8,7 @@ import type { WorkspaceApplicationService } from '../workspaces/WorkspaceApplica
 
 const WorkspaceInputSchema = z.object({ workspace_id: z.string().uuid() }).strict()
 const FocusTimerSnapshotSchema = z.object({
-  sessionId: z.string().nullable(),
+  activity: Activity.optional(), taskId: TaskLink.optional(), sessionId: z.string().nullable(),
   workspaceId: z.string().nullable(),
   kind: z.enum(['focus', 'break']).nullable(),
   status: z.enum(['idle', 'running', 'paused', 'completed', 'ended_early']),
@@ -17,6 +18,7 @@ const FocusTimerSnapshotSchema = z.object({
   updatedAt: z.iso.datetime(),
 })
 const FocusMetricsSchema = z.object({
+  activities: z.array(z.object({ activity: Activity.nullable(), seconds: z.int().nonnegative(), sessions: z.int().nonnegative() })).optional(),
   todaySeconds: z.number().int().nonnegative(),
   todayCompletedSessions: z.number().int().nonnegative(),
   recentFocusTime: z.array(z.object({ date: z.iso.date(), seconds: z.number().int().nonnegative() })),
@@ -43,8 +45,8 @@ export class FocusTimerMcpTools {
     })
 
     server.registerTool('focus_get_daily_stats', {
-      description: 'Get locally stored focus time for the specified workspace and last 7 or 30 local days. Breaks are excluded.',
-      inputSchema: z.object({ workspace_id: z.string().uuid(), days: z.union([z.literal(7), z.literal(30)]).optional() }).strict(),
+      description: 'Get locally stored focus time for the specified workspace and last 7, 30 or 90 local days, including focus totals and session counts by activity. Breaks are excluded.',
+      inputSchema: z.object({ workspace_id: z.string().uuid(), days: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional() }).strict(),
       outputSchema: FocusMetricsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     }, async ({ workspace_id, days }) => {
@@ -53,13 +55,13 @@ export class FocusTimerMcpTools {
     })
 
     server.registerTool('focus_timer_start_focus', {
-      description: 'Start a focus timer in the specified workspace for 1 to 240 minutes immediately.',
-      inputSchema: z.object({ workspace_id: z.string().uuid(), duration_minutes: z.number().int().min(FOCUS_TIMER_DURATION_LIMITS.focus.min).max(FOCUS_TIMER_DURATION_LIMITS.focus.max) }).strict(),
+      description: 'Start a focus timer in the specified workspace for 1 to 240 minutes immediately. Optional activity label and task_id are saved with the session.',
+      inputSchema: z.object({ workspace_id: z.string().uuid(), duration_minutes: z.number().int().min(FOCUS_TIMER_DURATION_LIMITS.focus.min).max(FOCUS_TIMER_DURATION_LIMITS.focus.max), activity: Activity.optional(), task_id: TaskLink.optional() }).strict(),
       outputSchema: FocusTimerSnapshotSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    }, async ({ workspace_id, duration_minutes }) => {
+    }, async ({ workspace_id, duration_minutes, activity, task_id }) => {
       this.workspaceService.assertUsableWorkspace(workspace_id)
-      return this.result(this.timerService.startFocus(workspace_id, duration_minutes))
+      return this.result(this.timerService.startFocus(workspace_id, duration_minutes, activity, task_id))
     })
 
     server.registerTool('focus_timer_start_break', {
@@ -94,7 +96,7 @@ export class FocusTimerMcpTools {
 
     server.registerTool('focus_timer_set_remaining', {
       description: 'Change the remaining time on a timer in the specified workspace immediately. Focus timers allow up to 240 minutes; breaks allow up to 120 minutes.',
-      inputSchema: z.object({ workspace_id: z.string().uuid(), remaining_minutes: z.number().int().min(FOCUS_TIMER_DURATION_LIMITS.focus.min).max(FOCUS_TIMER_DURATION_LIMITS.focus.max) }).strict(),
+      inputSchema: z.object({ workspace_id: z.string().uuid(), remaining_minutes: z.number().int().min(FOCUS_TIMER_DURATION_LIMITS.focus.min).max(FOCUS_TIMER_DURATION_LIMITS.focus.max), activity: Activity.optional(), task_id: TaskLink.optional() }).strict(),
       outputSchema: FocusTimerSnapshotSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     }, async ({ workspace_id, remaining_minutes }) => {

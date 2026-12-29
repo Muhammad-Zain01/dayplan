@@ -57,13 +57,13 @@ describe('SyncService', () => {
   })
 
   it('never overwrites a newer record in Supabase', async () => {
-    const goal = fixture.service.create(WORKSPACE_ID, goalDraft())
+    const id = fixture.addTemplate('Morning')
     await fixture.sync.run()
-    await remote.admin("UPDATE dayplan.goals SET title = 'Edited elsewhere', updated_at = '2030-01-01'")
-    fixture.service.update(WORKSPACE_ID, goal.id, goalDraft({ title: 'Edited here' }))
+    await remote.admin("UPDATE dayplan.task_templates SET name = 'Edited elsewhere', updated_at = '2030-01-01'")
+    fixture.templates.delete(WORKSPACE_ID, id)
     expect(await fixture.sync.run()).toBe('completed')
-    expect(fixture.sync.getStatus().lastRun).toMatchObject({ conflicts: 1, uploaded: { goals: 0 }, remaining: 0 })
-    expect(await remote.admin('SELECT title FROM dayplan.goals')).toEqual([{ title: 'Edited elsewhere' }])
+    expect(fixture.sync.getStatus().lastRun).toMatchObject({ conflicts: 1, uploaded: { task_templates: 0 }, remaining: 0 })
+    expect(await remote.admin('SELECT name, deleted_at FROM dayplan.task_templates')).toEqual([{ name: 'Edited elsewhere', deleted_at: null }])
   })
 
   it('waits for an active timer, then uploads it', async () => {

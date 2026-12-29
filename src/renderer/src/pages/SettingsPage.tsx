@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Bell, Check, CloudUpload, Copy, FolderKanban, LoaderCircle, LogOut, Monitor, Moon, Palette, Plus, Server, ShieldCheck, Sun, UserRound, type LucideIcon } from 'lucide-react'
+import { Bell, Check, CloudUpload, FolderKanban, LoaderCircle, LogOut, Monitor, Moon, Palette, Plus, Server, ShieldCheck, Sun, UserRound, type LucideIcon } from 'lucide-react'
+import { agentPrompt, DEFAULT_MCP_URL } from '../../../shared/agentPrompt'
 import type { AppearanceMode, McpHttpStatus, WorkspaceSummary } from '../../../shared/domain'
 import { PageHeader } from '@/components/PageHeader'
+import { CopyButton } from '@/components/CopyButton'
 import { SettingsRow, SettingsSection, StatusPill } from '@/components/SettingsSection'
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/ui/confirm'
@@ -64,7 +66,6 @@ export function SettingsPage({ configured, appearance, onAppearanceChange, owner
   const [mcpLoading, setMcpLoading] = useState(true)
   const [mcpSaving, setMcpSaving] = useState(false)
   const [mcpError, setMcpError] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
 
   useEffect(() => setOwnerNameDraft(ownerName), [ownerName])
   useEffect(() => setWorkspaceNameDraft(activeWorkspace.name), [activeWorkspace.id, activeWorkspace.name])
@@ -132,17 +133,6 @@ export function SettingsPage({ configured, appearance, onAppearanceChange, owner
       setMcpError(errorMessage(caught, 'The MCP server setting could not be changed.'))
     } finally {
       setMcpSaving(false)
-    }
-  }
-
-  async function copyEndpoint(): Promise<void> {
-    if (!mcpStatus?.url) return
-    try {
-      await navigator.clipboard.writeText(mcpStatus.url)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1600)
-    } catch {
-      setMcpError('The endpoint could not be copied. Select it and copy manually.')
     }
   }
 
@@ -307,10 +297,13 @@ export function SettingsPage({ configured, appearance, onAppearanceChange, owner
           <SettingsRow label="Enable local access" description="Starts with Dayplan when on.">
             <Switch label="Enable local MCP server" checked={mcpStatus?.enabled ?? false} disabled={mcpLoading || mcpSaving || !mcpStatus} onCheckedChange={(enabled) => void changeMcpEnabled(enabled)} />
           </SettingsRow>
+          <SettingsRow label="Use with an AI agent" description="Paste this prompt into Claude Code or another local agent, then add your request.">
+            <CopyButton variant="default" label="Copy prompt" text={agentPrompt(mcpStatus?.url ?? undefined)} onError={() => setMcpError('The prompt could not be copied. It is also in AI_AGENT_GUIDE.md.')} />
+          </SettingsRow>
           <SettingsRow label="Endpoint" stacked>
             <div className="flex items-center gap-2 rounded-[10px] border border-border bg-muted/50 py-1 pl-3 pr-1">
-              <code className="min-w-0 flex-1 select-all truncate font-mono text-xs text-muted-foreground">{mcpStatus?.url ?? 'http://127.0.0.1:47631/mcp'}</code>
-              <Button size="sm" variant="ghost" className="h-7" disabled={!mcpStatus?.url} onClick={() => void copyEndpoint()}>{copied ? <Check size={13} className="text-success" /> : <Copy size={13} />}{copied ? 'Copied' : 'Copy'}</Button>
+              <code className="min-w-0 flex-1 select-all truncate font-mono text-xs text-muted-foreground">{mcpStatus?.url ?? DEFAULT_MCP_URL}</code>
+              <CopyButton text={mcpStatus?.url ?? DEFAULT_MCP_URL} disabled={!mcpStatus?.url} onError={() => setMcpError('The endpoint could not be copied. Select it and copy manually.')} />
             </div>
           </SettingsRow>
           <div className="px-5 py-3">

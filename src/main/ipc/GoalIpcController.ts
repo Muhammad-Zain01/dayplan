@@ -1,5 +1,5 @@
 import {
-  AddProgressRequestSchema, CurrentGoalsRequestSchema, DeleteGoalRequestSchema, GoalDeadlinesRequestSchema, GoalDraftSchema,
+  AddProgressRequestSchema, CheckItemRequestSchema, CurrentGoalsRequestSchema, DeleteGoalRequestSchema, GoalDeadlinesRequestSchema, GoalDraftSchema,
   GoalProgressRequestSchema, PeriodGoalsRequestSchema, RemoveProgressRequestSchema, UpdateGoalRequestSchema,
 } from '../../shared/goalSchemas'
 import type { GoalService } from '../goals/GoalService'
@@ -38,6 +38,10 @@ export class GoalIpcController {
     router.handle('goals:add-progress', (_event, input) => {
       const { goalId, entry } = parseInput(AddProgressRequestSchema, input)
       return this.goalService.addProgress(workspaceId(), goalId, entry)
+    })
+    router.handle('goals:check-item', (_event, input) => {
+      const { goalId, itemId, done } = parseInput(CheckItemRequestSchema, input)
+      return this.goalService.setChecklistItem(workspaceId(), goalId, itemId, done)
     })
     router.handle('goals:remove-progress', (_event, input) => {
       const { goalId, entryId } = parseInput(RemoveProgressRequestSchema, input)

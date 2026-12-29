@@ -1,3 +1,4 @@
+import type { ChecklistItem, ChecklistItemDraft, GoalMeasure, GoalStage, GoalType } from './goalKinds'
 import type { PeriodType } from './period'
 
 export interface TodoistTask {
@@ -75,12 +76,25 @@ export interface DashboardMetrics {
   dueToday: number
   overdue: number
   completedToday: number
-  upcoming: TodoistTask[]
   recentCompletions: Array<{ date: string; count: number }>
   completionsByWeekday: Array<{ weekday: number; total: number; days: number }>
   activeTasksByPriority: Array<{ priority: number; count: number }>
   activeTasksByProject: Array<{ projectId: string | null; name: string; count: number }>
   refreshedAt: string
+}
+
+export type DailyActivitySpan = 'month' | 'year'
+
+export interface DailyActivityDay {
+  date: string
+  completedTasks: number
+  focusSeconds: number
+}
+
+export interface DailyActivity {
+  days: DailyActivityDay[]
+  /** False when Todoist could not be reached, so the task counts mean nothing. */
+  tasksAvailable: boolean
 }
 
 export type FocusSessionKind = 'focus' | 'break'
@@ -93,6 +107,13 @@ export const FOCUS_TIMER_DURATION_LIMITS = {
 } as const
 
 export interface FocusTimerPreferences {
+  startMode?: 'ask' | 'previous' | 'blank' | 'default' | undefined
+  defaultActivity?: string | undefined
+  favorites?: number[] | undefined
+  savedActivities?: string[] | undefined
+  /** Recent activities the user removed from the tag list. */
+  hiddenActivities?: string[] | undefined
+  dailyTarget?: number | undefined
   focusMinutes: number
   breakMinutes: number
 }
@@ -102,7 +123,12 @@ export const DEFAULT_FOCUS_TIMER_PREFERENCES: FocusTimerPreferences = {
   breakMinutes: 5,
 }
 
-export interface FocusTimerSnapshot {
+export interface ActivityInfo {
+  activity?: string
+  taskId?: string
+}
+
+export interface FocusTimerSnapshot extends ActivityInfo {
   sessionId: string | null
   workspaceId: string | null
   kind: FocusSessionKind | null
@@ -124,6 +150,7 @@ export interface HourlyFocusTotal {
 }
 
 export interface FocusDashboardMetrics {
+  activities?: { activity: string | null; seconds: number; sessions: number }[]
   todaySeconds: number
   todayCompletedSessions: number
   recentFocusTime: DailyFocusTotal[]
@@ -134,7 +161,15 @@ export interface FocusDashboardMetrics {
 /** Where a read-only view gets its data. Writes always go to local SQLite. */
 export type ReadSource = 'local' | 'supabase'
 
-export interface FocusCalendarBlock {
+export interface SessionTiming {
+  startedAt: string
+  endedAt: string | null
+  seconds: number
+  target: number
+}
+
+export interface FocusCalendarBlock extends ActivityInfo {
+  session?: SessionTiming
   intervalId: string
   sessionId: string
   kind: FocusSessionKind
@@ -163,6 +198,8 @@ export interface FocusCalendarRange {
   refreshedAt: string
 }
 
+export type { ChecklistItem, ChecklistItemDraft, GoalMeasure, GoalStage, GoalType }
+
 export type GoalStatus = 'active' | 'completed' | 'missed' | 'dropped' | 'carried'
 
 export interface Goal {
@@ -171,10 +208,15 @@ export interface Goal {
   periodType: PeriodType
   periodStart: string
   title: string
+  type: GoalType
+  measure: GoalMeasure
+  /** Levels in order, for a stages goal. The first is where the person started. */
+  stages: GoalStage[] | null
+  /** Items to tick off, for a checklist goal. */
+  checklist: ChecklistItem[] | null
+  /** 100 for a percentage or checklist goal, and the number of steps for a stages goal. */
   targetValue: number
   unit: string
-  /** Todoist API priority: 4 is P1, 1 is P4. */
-  priority: number
   deadline: string
   status: GoalStatus
   completedAt: string | null
@@ -194,21 +236,30 @@ export interface GoalProgress {
   percent: number
   remaining: number
   isOverdue: boolean
-  pace: GoalPace
+  /** Null when there is nothing to compare against, such as stages without dates. */
+  pace: GoalPace | null
+  /** Ticked items of a checklist goal. */
+  doneItemIds: string[]
 }
 
 export interface GoalWithProgress extends Goal {
   progress: GoalProgress
   parentTitle: string | null
+  /** Goals that help this one, from any period. Only filled when listing a period. */
+  linked: GoalWithProgress[]
 }
 
 export interface GoalDraft {
   periodType: PeriodType
   periodStart: string
   title: string
-  targetValue: number
-  unit: string
-  priority: number
+  type: GoalType
+  measure: GoalMeasure
+  stages?: GoalStage[] | null | undefined
+  checklist?: ChecklistItemDraft[] | null | undefined
+  /** Only a number goal needs a target and a unit. */
+  targetValue?: number | undefined
+  unit?: string | undefined
   deadline: string
   parentGoalId?: string | null | undefined
 }
@@ -216,6 +267,8 @@ export interface GoalDraft {
 export interface GoalProgressEntry {
   id: string
   goalId: string
+  /** The checklist item this entry ticked. */
+  itemId: string | null
   amount: number
   note: string | null
   recordedOn: string
@@ -338,6 +391,8 @@ export interface SyncRunResult {
   skippedActive: number
   /** Records that are newer in Supabase and were left alone. */
   conflicts: number
+  /** Goal records in Supabase that Dayplan can't use. */
+  unreadableGoals: number
   remaining: number
   durationMs: number
 }
@@ -350,8 +405,35 @@ export interface SyncStatus {
   lastSuccessAt: string | null
   error: { code: SyncErrorCode; message: string } | null
   lastRun: SyncRunResult | null
+  /** Goals that changed on both sides and wait for a choice. */
+  goalConflicts: number
   /** Records in Supabase that could not be read in the last Supabase view. */
   unreadableRecords: number
+}
+
+export type GoalConflictChoice = 'local' | 'remote'
+
+export interface GoalConflictVersion {
+  deleted: boolean
+  title: string
+  type: GoalType
+  measure: GoalMeasure
+  stages: GoalStage[] | null
+  checklist: ChecklistItem[] | null
+  targetValue: number
+  unit: string
+  deadline: string
+  periodType: PeriodType
+  periodStart: string
+  parentTitle: string | null
+}
+
+/** A goal that changed on this computer and in Supabase since the last sync. */
+export interface GoalConflict {
+  goalId: string
+  title: string
+  local: GoalConflictVersion
+  remote: GoalConflictVersion
 }
 
 export type DifferenceCategory = 'matching' | 'waiting' | 'missing' | 'only_remote' | 'older' | 'newer'

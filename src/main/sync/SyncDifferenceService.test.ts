@@ -48,16 +48,18 @@ describe('SyncDifferenceService', () => {
     expect(JSON.stringify(report)).not.toMatch(/Elsewhere|edited|deleted there/)
   })
 
-  it('repairs only missing and older records', async () => {
+  it('uploads missing records and leaves newer ones as they are in Supabase', async () => {
     const missing = fixture.service.create(WORKSPACE_ID, goalDraft({ title: 'missing' }))
     const newer = fixture.service.create(WORKSPACE_ID, goalDraft({ title: 'newer' }))
     await fixture.sync.run()
     await remote.admin('DELETE FROM dayplan.goals WHERE id = $1', [missing.id])
     await remote.admin("UPDATE dayplan.goals SET title = 'Edited there', updated_at = updated_at + interval '1 hour' WHERE id = $1", [newer.id])
     const scheduler = new SyncScheduler(fixture.sync, () => true)
-    const report = await new SyncApplicationService(fixture.connection, fixture.sync, scheduler, fixture.differences).repairDifferences()
+    const report = await new SyncApplicationService(fixture.connection, fixture.sync, scheduler, fixture.differences, fixture.goalSync).repairDifferences()
     scheduler.stop()
-    expect(report.totals).toMatchObject({ ...problems, newer: 1 })
+    expect(report.totals).toMatchObject(problems)
+    expect(fixture.service.get(WORKSPACE_ID, missing.id).title).toBe('missing')
+    expect(fixture.service.get(WORKSPACE_ID, newer.id).title).toBe('Edited there')
     expect(fixture.sync.getStatus().lastRun?.uploaded).toEqual({ goals: 1 })
     expect(await remote.admin('SELECT title FROM dayplan.goals WHERE id = $1', [missing.id])).toEqual([{ title: 'missing' }])
     expect(await remote.admin('SELECT title FROM dayplan.goals WHERE id = $1', [newer.id])).toEqual([{ title: 'Edited there' }])

@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import type { DifferenceCategory, DifferenceCounts, SyncDifferenceReport, SyncTableDifference } from '../../shared/domain'
+import type { GoalSyncRepository } from './goals/GoalSyncRepository'
 import { RemoteError } from './remote/RemoteError'
 import type { RemoteSchemaMigrator } from './remote/RemoteSchemaMigrator'
 import type { SqlClient } from './remote/SqlClient'
@@ -41,6 +42,7 @@ export class SyncDifferenceService {
     private readonly schema: RemoteSchemaMigrator,
     private readonly outbox: SyncOutboxRepository,
     private readonly state: SyncStateRepository,
+    private readonly goalRows: GoalSyncRepository,
     private readonly pageSize = PAGE_SIZE,
     private readonly clock: () => Date = () => new Date(),
   ) {}
@@ -61,11 +63,13 @@ export class SyncDifferenceService {
     return { tables, totals, checkedAt: this.clock().toISOString() }
   }
 
-  /** Queues records that are missing or older in Supabase. Records that only exist there, or are newer there, are left alone. */
+  /** Queues records that are missing or older in Supabase. Records that only exist there, or are newer there, aren't queued. */
   async queueRepairs(): Promise<number> {
     let queued = 0
     for (const { name, ids } of await this.compare()) {
       const repairs = [...ids.missing, ...ids.older]
+      // Otherwise the next sync would take a missing goal for one that was deleted in Supabase.
+      this.goalRows.forgetSynced(ids.missing)
       if (repairs.length > 0) this.outbox.enqueue(name, repairs)
       queued += repairs.length
     }

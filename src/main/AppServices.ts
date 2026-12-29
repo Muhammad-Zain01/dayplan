@@ -1,5 +1,6 @@
 import type { DatabaseService } from './database/DatabaseService'
 import { DashboardService } from './dashboard/DashboardService'
+import { DailyActivityService } from './dashboard/DailyActivityService'
 import { FocusCalendarService } from './calendar/FocusCalendarService'
 import { FocusDashboardService } from './focus/FocusDashboardService'
 import { FocusSessionRepository } from './focus/FocusSessionRepository'
@@ -28,6 +29,8 @@ import { SyncApplicationService } from './sync/SyncApplicationService'
 import { SyncDifferenceService } from './sync/SyncDifferenceService'
 import { SyncOutboxRepository } from './sync/SyncOutboxRepository'
 import { SyncScheduler } from './sync/SyncScheduler'
+import { GoalSyncRepository } from './sync/goals/GoalSyncRepository'
+import { GoalSyncService } from './sync/goals/GoalSyncService'
 import { SyncService } from './sync/SyncService'
 import { SyncStateRepository } from './sync/SyncStateRepository'
 import { loadTrustedCertificates } from './sync/trustedCertificates'
@@ -52,6 +55,7 @@ export class AppServices {
   readonly todoistApiClient: TodoistApiClient
   readonly taskService: TaskApplicationService
   readonly dashboardService: DashboardService
+  readonly dailyActivityService: DailyActivityService
   readonly focusSessionRepository: FocusSessionRepository
   readonly focusDashboardService: FocusDashboardService
   readonly focusCalendarService: FocusCalendarService
@@ -92,13 +96,15 @@ export class AppServices {
     this.supabaseConnection = new SupabaseConnectionService(settingsRepository, syncState, remoteSchema, (connection) => {
       return new PgSqlClient(supabasePoolConfig(connection, loadTrustedCertificates(environment.supabaseRootCertificatePath), `dayplan/${environment.appVersion}`))
     })
-    this.syncService = new SyncService(databaseService.database, this.supabaseConnection, remoteSchema, syncOutbox, syncState, {
+    const goalSyncRows = new GoalSyncRepository(databaseService.database)
+    const goalSync = new GoalSyncService(goalSyncRows, goalRepository, goalProgressRepository, syncOutbox, this.localChanges.notify)
+    this.syncService = new SyncService(databaseService.database, this.supabaseConnection, remoteSchema, syncOutbox, syncState, goalSync, {
       device: { platform: environment.platform, appVersion: environment.appVersion }, isOnline: environment.isOnline,
     })
     this.syncScheduler = new SyncScheduler(this.syncService, environment.isOnline)
     this.syncApplicationService = new SyncApplicationService(
       this.supabaseConnection, this.syncService, this.syncScheduler,
-      new SyncDifferenceService(databaseService.database, this.supabaseConnection, remoteSchema, syncOutbox, syncState),
+      new SyncDifferenceService(databaseService.database, this.supabaseConnection, remoteSchema, syncOutbox, syncState, goalSyncRows), goalSync,
     )
     const readSources = new ReadSourceSelector({
       focus: this.focusSessionRepository,
@@ -109,10 +115,11 @@ export class AppServices {
     this.taskTemplateService = new TaskTemplateService(taskTemplateRepository, readSources, this.taskService, this.workspaceService, this.localChanges.notify)
     this.focusDashboardService = new FocusDashboardService(readSources)
     this.focusCalendarService = new FocusCalendarService(readSources, this.workspaceService)
+    this.dailyActivityService = new DailyActivityService(this.taskService, this.focusCalendarService)
     this.focusCalendarMcpTools = new FocusCalendarMcpTools(this.focusCalendarService)
     this.goalService = new GoalService(databaseService.database, goalRepository, goalProgressRepository, readSources, this.workspaceService, this.localChanges.notify)
     this.goalMcpTools = new GoalMcpTools(this.goalService)
-    this.reviewService = new ReviewService(databaseService.database, reviewRepository, goalRepository, readSources, this.workspaceService, this.localChanges.notify)
+    this.reviewService = new ReviewService(databaseService.database, reviewRepository, goalRepository, goalProgressRepository, readSources, this.workspaceService, this.localChanges.notify)
     this.reviewMcpTools = new ReviewMcpTools(this.reviewService)
     this.settingsService = new SettingsApplicationService(this.credentialService, this.todoistApiClient, settingsRepository, workspaceSettingsRepository)
     this.deleteApprovalService = new TodoistDeleteApprovalService()

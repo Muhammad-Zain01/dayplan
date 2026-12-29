@@ -1,6 +1,6 @@
 {
   "name": "dayplan",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "dayplanVariant": "production",
   "description": "A local-first, AI-native desktop productivity app for macOS and Windows.",

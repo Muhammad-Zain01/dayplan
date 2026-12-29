@@ -73,8 +73,8 @@ describe('due reviews', () => {
 
 describe('completing a review', () => {
   it('suggests Done for goals that reached their target', () => {
-    const reached = pastGoal({ periodStart: '2026-12-07', priority: 1 }, 4)
-    const short = pastGoal({ periodStart: '2026-12-07', priority: 4 }, 3)
+    const reached = pastGoal({ periodStart: '2026-12-07', type: 'secondary' }, 4)
+    const short = pastGoal({ periodStart: '2026-12-07', type: 'primary' }, 3)
     const draft = fixture.reviewService.getReviewDraft(WORKSPACE_ID, 'week', '2026-12-07')
     expect(draft.periodEnd).toBe('2026-12-14')
     expect(draft.goals.map(({ goal, suggestedOutcome }) => [goal.id, suggestedOutcome, goal.progress.value])).toEqual([[short.id, 'not_done', 3], [reached.id, 'done', 4]])
@@ -84,7 +84,7 @@ describe('completing a review', () => {
     const month = pastGoal({ periodType: 'month' })
     const finished = pastGoal({ periodStart: '2026-12-07', title: 'Finished' }, 4)
     const byHand = pastGoal({ periodStart: '2026-12-07', title: 'By hand' }, 1)
-    const carried = pastGoal({ periodStart: '2026-12-07', title: 'Carried', targetValue: 10.5, priority: 4, unit: 'hours', parentGoalId: month.id }, 3.2)
+    const carried = pastGoal({ periodStart: '2026-12-07', title: 'Carried', targetValue: 10.5, unit: 'hours', parentGoalId: month.id }, 3.2)
     const missed = pastGoal({ periodStart: '2026-12-07', title: 'Missed' }, 1)
     const dropped = pastGoal({ periodStart: '2026-12-07', title: 'Dropped' })
 
@@ -101,7 +101,7 @@ describe('completing a review', () => {
 
     const [next, ...others] = await fixture.service.list(WORKSPACE_ID, { periodType: 'week', periodStart: '2026-12-14' })
     expect(others).toEqual([])
-    expect(next).toMatchObject({ title: 'Carried', unit: 'hours', priority: 4, targetValue: 7.3, deadline: '2026-12-20', status: 'active', parentGoalId: month.id, carriedFromGoalId: carried.id, reviewedAt: null })
+    expect(next).toMatchObject({ title: 'Carried', unit: 'hours', type: 'supporting', targetValue: 7.3, deadline: '2026-12-20', status: 'active', parentGoalId: month.id, carriedFromGoalId: carried.id, reviewedAt: null })
     expect(next?.progress.value).toBe(0)
 
     const items = fixture.database.prepare('SELECT goal_id, final_value, target_value, outcome, next_action, carried_goal_id FROM period_review_items WHERE goal_id = ?').get(carried.id)
@@ -156,5 +156,88 @@ describe('completing a review', () => {
     const inRange = async (from: string, to: string) => (await fixture.reviewService.listHistory(WORKSPACE_ID, { from, to, limit: 10 })).reviews.length
     expect(await inRange('2026-12-01', '2027-01-01')).toBe(1)
     expect(await inRange('2026-12-07', '2027-01-01')).toBe(0)
+  })
+})
+
+describe('reviewing goal types and measures', () => {
+  const complete = (periodType: 'week' | 'month', periodStart: string, items: ReviewItemInput[]) =>
+    fixture.reviewService.completeReview(WORKSPACE_ID, { periodType, periodStart, items })
+  const nextWeek = () => fixture.service.list(WORKSPACE_ID, { periodType: 'week', periodStart: '2026-12-14' })
+
+  it('never drops a primary goal', () => {
+    const goal = pastGoal({ periodStart: '2026-12-07', type: 'primary' })
+    expect(() => complete('week', '2026-12-07', [notDone(goal.id, 'drop')])).toThrow('done or carried over')
+    expect(complete('week', '2026-12-07', [notDone(goal.id, 'carry')]).goalsTotal).toBe(1)
+  })
+
+  it('continues percentage and stages goals where they stopped', async () => {
+    const percentage = pastGoal({ periodStart: '2026-12-07', title: 'Course', measure: 'percentage' }, 40)
+    const stages = pastGoal({ periodStart: '2026-12-07', title: 'German', measure: 'stages', stages: ['A1', 'A2', 'B1', 'B2'].map((name) => ({ name, date: null })) }, 2)
+    complete('week', '2026-12-07', [notDone(percentage.id, 'carry'), notDone(stages.id, 'carry')])
+    const carried = Object.fromEntries((await nextWeek()).map((goal) => [goal.title, goal]))
+    expect(carried.Course).toMatchObject({ targetValue: 100, progress: { value: 40 } })
+    expect(carried.German).toMatchObject({ targetValue: 1, stages: [{ name: 'B1' }, { name: 'B2' }], progress: { value: 0 } })
+  })
+
+  it('keeps a supporting goal with its main goal when both are carried', async () => {
+    const main = pastGoal({ periodStart: '2026-12-07', title: 'Main', type: 'primary' })
+    const helper = pastGoal({ periodStart: '2026-12-07', title: 'Helper', parentGoalId: main.id })
+    complete('week', '2026-12-07', [notDone(helper.id, 'carry'), notDone(main.id, 'carry')])
+    const [nextMain, nextHelper] = await nextWeek()
+    expect(nextHelper).toMatchObject({ title: 'Helper', type: 'supporting', parentGoalId: nextMain!.id })
+    expect(nextMain!.linked.map((goal) => goal.id)).toEqual([nextHelper!.id])
+  })
+
+  it('makes supporting goals secondary when their main goal is let go', async () => {
+    const main = pastGoal({ periodType: 'month', periodStart: '2026-12-01' })
+    fixture.now = new Date(2026, 11, 29)
+    const later = fixture.service.create(WORKSPACE_ID, goalDraft({ periodStart: '2026-12-28', parentGoalId: main.id }))
+    fixture.now = new Date(2027, 0, 2)
+    complete('month', '2026-12-01', [notDone(main.id, 'drop')])
+    expect(fixture.service.get(WORKSPACE_ID, later.id)).toMatchObject({ type: 'secondary', parentGoalId: null })
+  })
+
+  it('moves a supporting goal to the carried main goal where it still covers it', () => {
+    const main = pastGoal({ periodType: 'month', periodStart: '2026-12-01' })
+    fixture.now = new Date(2026, 11, 29)
+    const later = fixture.service.create(WORKSPACE_ID, goalDraft({ periodStart: '2026-12-28', parentGoalId: main.id }))
+    fixture.now = new Date(2027, 0, 2)
+    complete('month', '2026-12-01', [notDone(main.id, 'carry')])
+    const moved = fixture.service.get(WORKSPACE_ID, later.id)
+    expect(moved.type).toBe('supporting')
+    expect(fixture.service.get(WORKSPACE_ID, moved.parentGoalId!)).toMatchObject({ periodStart: '2027-01-01', carriedFromGoalId: main.id })
+  })
+
+  it('keeps the yearly goal a carried monthly goal follows', () => {
+    fixture.now = new Date(2026, 11, 2)
+    const year = fixture.service.create(WORKSPACE_ID, goalDraft({ periodType: 'year' }))
+    const month = fixture.service.create(WORKSPACE_ID, goalDraft({ type: 'secondary', periodType: 'month', periodStart: '2026-12-01', parentGoalId: year.id }))
+    const week = fixture.service.create(WORKSPACE_ID, goalDraft({ type: 'secondary', periodStart: '2026-12-28', parentGoalId: month.id }))
+    fixture.now = new Date(2027, 0, 2)
+    const review = complete('month', '2026-12-01', [notDone(month.id, 'carry')])
+    expect(review.goalsTotal).toBe(1)
+    // The year is over for the January copy, so the link to the 2026 goal can't follow it there.
+    const carried = fixture.service.get(WORKSPACE_ID, fixture.service.get(WORKSPACE_ID, week.id).parentGoalId!)
+    expect(carried).toMatchObject({ periodStart: '2027-01-01', type: 'secondary', parentGoalId: null })
+  })
+})
+
+describe('carrying a checklist over', () => {
+  const carry = async (ticked: number) => {
+    const goal = pastGoal({ periodStart: '2026-12-07', measure: 'checklist', checklist: [{ name: 'Grammar', weight: 60 }, { name: 'Speaking' }] })
+    for (const item of goal.checklist!.slice(0, ticked)) fixture.service.setChecklistItem(WORKSPACE_ID, goal.id, item.id, true)
+    fixture.reviewService.completeReview(WORKSPACE_ID, { periodType: 'week', periodStart: '2026-12-07', items: [notDone(goal.id, 'carry')] })
+    const [next] = await fixture.service.list(WORKSPACE_ID, { periodType: 'week', periodStart: '2026-12-14' })
+    return { goal, next: next! }
+  }
+
+  it('keeps the whole list and its ticks', async () => {
+    const { goal, next } = await carry(1)
+    expect(next).toMatchObject({ checklist: goal.checklist, targetValue: 100, progress: { value: 60, pace: null, doneItemIds: [goal.checklist![0]!.id] } })
+  })
+
+  it('opens the last item again when everything was ticked but not done', async () => {
+    const { next } = await carry(2)
+    expect(next).toMatchObject({ status: 'active', progress: { value: 60 } })
   })
 })

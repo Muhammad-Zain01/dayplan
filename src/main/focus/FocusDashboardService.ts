@@ -1,5 +1,6 @@
 import type { FocusDashboardMetrics, ReadSource } from '../../shared/domain'
-import { focusMetricsWindow, summarizeFocusMetrics } from '../../shared/focusAggregation'
+import { groupActivities } from '../../shared/activityReport'
+import { buildFocusCalendar, focusMetricsWindow, summarizeFocusMetrics } from '../../shared/focusAggregation'
 import type { ReadSourceSelector } from '../sources/ReadSourceSelector'
 
 export class FocusDashboardService {
@@ -14,6 +15,10 @@ export class FocusDashboardService {
     const reader = this.sources.for(source).focus
     const intervals = await reader.listIntervals(workspaceId, firstDay, tomorrowStart)
     const completedToday = await reader.countCompletedFocusSessions(workspaceId, todayStart, tomorrowStart)
-    return summarizeFocusMetrics(intervals.filter((interval) => interval.kind === 'focus'), completedToday, days, now)
+    const focus = intervals.filter(interval => interval.kind === 'focus')
+    const metrics = summarizeFocusMetrics(focus, completedToday, days, now)
+    const activities = groupActivities(buildFocusCalendar(focus, firstDay, tomorrowStart, now).blocks)
+      .map(group => ({ activity: group.name || null, seconds: group.seconds, sessions: group.sessions.size }))
+    return { ...metrics, activities }
   }
 }

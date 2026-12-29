@@ -1,5 +1,10 @@
 @import "tailwindcss";
 @import "@fontsource-variable/inter";
+
+@custom-variant rail {
+  &:where(.rail, .rail *) { @slot; }
+  @media (width <= 960px) { @slot; }
+}
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {

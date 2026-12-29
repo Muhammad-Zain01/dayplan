@@ -1,3 +1,4 @@
+import { ActivityEdit, FocusStart, FocusTimerPreferencesSchema } from '../../shared/activitySchemas'
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
 import * as z from 'zod/v4'
 import type { DashboardService } from '../dashboard/DashboardService'
@@ -27,10 +28,6 @@ const TaskDraftSchema = z.object({
 const TaskPatchSchema = TaskDraftSchema.partial().omit({ project_id: true }).extend({
   due_date: z.union([z.iso.date(), z.null()]).optional(),
 }).strict().refine((input) => Object.keys(input).length > 0)
-const FocusTimerPreferencesSchema = z.object({
-  focusMinutes: z.number().int().min(FOCUS_TIMER_DURATION_LIMITS.focus.min).max(FOCUS_TIMER_DURATION_LIMITS.focus.max),
-  breakMinutes: z.number().int().min(FOCUS_TIMER_DURATION_LIMITS.break.min).max(FOCUS_TIMER_DURATION_LIMITS.break.max),
-}).strict()
 
 export class IpcController {
   constructor(
@@ -48,7 +45,9 @@ export class IpcController {
   register(window: BrowserWindow): void {
     const activeWorkspaceId = (): string => this.workspaceService.getActiveWorkspaceId()
     const unsubscribeFromTimer = this.focusTimerService.subscribe((snapshot) => {
-      if (!window.isDestroyed()) window.webContents.send('focus-timer:state', snapshot)
+      if (window.isDestroyed()) return
+      const { activity, taskId, ...state } = snapshot
+      window.webContents.send('focus-timer:state', (activity || taskId) && snapshot.workspaceId !== activeWorkspaceId() ? state : snapshot)
     })
     window.once('closed', unsubscribeFromTimer)
     this.handle(window, 'tasks:list', (_event, input) => {
@@ -90,8 +89,14 @@ export class IpcController {
     })
     this.handle(window, 'dashboard:metrics', () => this.dashboardService.getMetrics(activeWorkspaceId()))
     this.handle(window, 'focus-timer:get-state', () => this.focusTimerService.getSnapshot(activeWorkspaceId()))
-    this.handle(window, 'focus-timer:start-focus', (_event, minutes) => {
-      return this.focusTimerService.startFocus(activeWorkspaceId(), z.number().int().min(FOCUS_TIMER_DURATION_LIMITS.focus.min).max(FOCUS_TIMER_DURATION_LIMITS.focus.max).parse(minutes))
+    this.handle(window, 'focus-timer:start-focus', (_event, input) => {
+      const { minutes, activity, taskId } = FocusStart.parse(input)
+      return this.focusTimerService.startFocus(activeWorkspaceId(), minutes, activity, taskId)
+    })
+    this.handle(window, 'focus-timer:recent', () => this.focusTimerService.recentActivities(activeWorkspaceId()))
+    this.handle(window, 'focus-timer:edit', (_event, input) => {
+      const { sessionId, activity, allMatching } = ActivityEdit.parse(input)
+      return this.focusTimerService.editActivity(activeWorkspaceId(), sessionId, activity, allMatching)
     })
     this.handle(window, 'focus-timer:start-break', (_event, minutes) => {
       return this.focusTimerService.startBreak(activeWorkspaceId(), z.number().int().min(FOCUS_TIMER_DURATION_LIMITS.break.min).max(FOCUS_TIMER_DURATION_LIMITS.break.max).parse(minutes))

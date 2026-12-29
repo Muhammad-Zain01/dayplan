@@ -1,4 +1,4 @@
-import type { FocusCalendarBlock, FocusCalendarDay, FocusCalendarRange, FocusDashboardMetrics, FocusSessionKind, FocusSessionStatus, HourlyFocusTotal } from './domain'
+import type { SessionTiming, ActivityInfo, FocusCalendarBlock, FocusCalendarDay, FocusCalendarRange, FocusDashboardMetrics, FocusSessionKind, FocusSessionStatus, HourlyFocusTotal } from './domain'
 import { localDateKey, localDaysBetween, nextLocalDay } from './period'
 
 export interface FocusIntervalSpan {
@@ -6,11 +6,13 @@ export interface FocusIntervalSpan {
   endedAt: string | null
 }
 
-export interface FocusIntervalRecord extends FocusIntervalSpan {
+export interface FocusIntervalRecord extends FocusIntervalSpan, ActivityInfo {
   id: string
   sessionId: string
   kind: FocusSessionKind
   sessionStatus: FocusSessionStatus
+  session?: SessionTiming
+  openStart?: string
 }
 
 export interface LocalDaySegment {
@@ -108,6 +110,11 @@ export function buildFocusCalendar(intervals: readonly FocusIntervalRecord[], fr
       }
       blocks.push({
         intervalId: interval.id,
+        ...(interval.session && { session: { ...interval.session,
+          seconds: interval.session.seconds + (interval.openStart ? Math.max(0, Math.floor((now.getTime() - Date.parse(interval.openStart)) / 1000)) : 0),
+        } }),
+        ...(interval.activity && { activity: interval.activity }),
+        ...(interval.taskId && { taskId: interval.taskId }),
         sessionId: interval.sessionId,
         kind: interval.kind,
         sessionStatus: interval.sessionStatus,

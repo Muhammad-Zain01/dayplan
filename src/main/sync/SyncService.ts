@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import type { SyncErrorCode, SyncRunResult, SyncState, SyncStatus } from '../../shared/domain'
+import type { GoalPullResult, GoalSyncService } from './goals/GoalSyncService'
 import type { DeviceInfo } from './remote/RemoteStore'
 import { RemoteStore } from './remote/RemoteStore'
 import { syncErrorMessage, toRemoteError } from './remote/RemoteError'
@@ -9,8 +10,10 @@ import type { SqlClient } from './remote/SqlClient'
 import type { SupabaseConnectionService } from './SupabaseConnectionService'
 import type { SyncOutboxRepository } from './SyncOutboxRepository'
 import type { SyncStateRepository } from './SyncStateRepository'
+import type { SyncedTableName } from './syncedTables'
 
 const BATCH_SIZE = 500
+const TWO_WAY_TABLES: ReadonlySet<SyncedTableName> = new Set(['goals', 'goal_progress_entries'])
 
 export type SyncOutcome = 'completed' | 'failed' | 'offline' | 'needs_confirmation' | 'not_configured' | 'stopped'
 
@@ -27,7 +30,7 @@ export interface SyncServiceOptions {
   batchSize?: number
 }
 
-/** Uploads queued local changes to Supabase. It never downloads or changes local records. */
+/** Runs one sync at a time: goals come in from Supabase first, then queued local changes go up. */
 export class SyncService {
   private readonly listeners = new Set<(status: SyncStatus) => void>()
   private currentRun: SyncRun | null = null
@@ -43,6 +46,7 @@ export class SyncService {
     private readonly schema: RemoteSchemaMigrator,
     private readonly outbox: SyncOutboxRepository,
     private readonly state: SyncStateRepository,
+    private readonly goalSync: GoalSyncService,
     private readonly options: SyncServiceOptions,
   ) {}
 
@@ -54,6 +58,7 @@ export class SyncService {
       lastSuccessAt,
       error: lastErrorCode ? { code: lastErrorCode, message: syncErrorMessage(lastErrorCode) } : null,
       lastRun: this.lastRun,
+      goalConflicts: this.goalSync.conflictCount,
       unreadableRecords: this.unreadableRecords,
     }
   }
@@ -80,6 +85,12 @@ export class SyncService {
     return this.currentRun?.outcome ?? this.start(false)
   }
 
+  /** Runs a sync that starts after this call, so it sees everything saved until now. */
+  async runAgain(): Promise<SyncOutcome> {
+    if (this.currentRun) await this.currentRun.outcome
+    return this.run()
+  }
+
   /** The person agreed to keep this computer's backup in a project that already holds one. */
   async confirmProjectUpload(): Promise<SyncOutcome> {
     if (this.currentRun) await this.currentRun.outcome
@@ -93,6 +104,7 @@ export class SyncService {
     this.offline = false
     this.lastRun = null
     this.unreadableRecords = 0
+    this.goalSync.clearConflicts()
     this.publishStatus()
   }
 
@@ -131,7 +143,9 @@ export class SyncService {
     try {
       const client = this.connection.getClient()
       if (!await this.prepareProject(run, client, adoptProject)) return run.cancelled ? 'stopped' : 'needs_confirmation'
-      const result = await this.upload(run, client, startedAt)
+      const pulled = await this.goalSync.pull(client, this.state.get().deviceId, () => run.cancelled)
+      if (!pulled) return 'stopped'
+      const result = await this.upload(run, client, startedAt, pulled)
       if (!result) return 'stopped'
       this.lastRun = result
       this.state.recordSuccess(this.now())
@@ -175,11 +189,12 @@ export class SyncService {
   private queueEverythingFor(marker: string, schemaVersion: number): void {
     this.database.transaction(() => {
       this.outbox.enqueueAll()
+      this.goalSync.forgetSynced()
       this.state.adoptProject(marker, schemaVersion)
     }).immediate()
   }
 
-  private async upload(run: SyncRun, client: SqlClient, startedAt: Date): Promise<SyncRunResult | null> {
+  private async upload(run: SyncRun, client: SqlClient, startedAt: Date, { held, unreadable }: GoalPullResult): Promise<SyncRunResult | null> {
     const store = new RemoteStore(client)
     const device = { id: this.state.get().deviceId, ...this.options.device }
     const batchSize = this.options.batchSize ?? BATCH_SIZE
@@ -188,13 +203,16 @@ export class SyncService {
     let cursor = 0
     let done = false
     while (!done) {
-      const batch = this.outbox.readBatch(cursor, batchSize)
+      const batch = this.outbox.readBatch(cursor, batchSize, held)
       if (batch.entries.length > 0) {
-        const counts = await store.upload(batch.rows, device.id)
+        const { uploaded: counts, refused } = await store.upload(batch.rows, device.id)
         if (run.cancelled) return null
-        this.outbox.complete(batch.entries)
-        conflicts += counts.conflicts
-        for (const [table, count] of Object.entries(counts.uploaded)) uploaded[table] = (uploaded[table] ?? 0) + count
+        // A goal that changed in Supabase during this run stays queued. The next run compares it again.
+        const retried = batch.entries.filter((entry) => refused.has(entry.rowId) && TWO_WAY_TABLES.has(entry.tableName))
+        this.outbox.complete(batch.entries.filter((entry) => !retried.includes(entry)))
+        this.goalSync.recordUploaded(batch.rows, refused)
+        conflicts += refused.size - retried.length
+        for (const [table, count] of Object.entries(counts)) uploaded[table] = (uploaded[table] ?? 0) + count
         this.publishStatus()
       }
       cursor = batch.cursor
@@ -206,6 +224,7 @@ export class SyncService {
       uploaded,
       skippedActive: this.outbox.countWaitingForTimer(),
       conflicts,
+      unreadableGoals: unreadable,
       remaining: this.outbox.countReady(),
       durationMs: this.now().getTime() - startedAt.getTime(),
     }

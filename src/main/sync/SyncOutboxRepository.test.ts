@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { DATABASE_MIGRATIONS } from '../database/migrations'
+import { syncOutboxMigration } from '../database/migrations/v9SyncOutbox'
 import { SyncFixture } from '../testing/syncFixtures'
 import { TestDatabase, WORKSPACE_ID } from '../testing/testDatabase'
 import { SYNCED_TABLE_NAMES, SYNCED_TABLES } from './syncedTables'
@@ -89,7 +89,7 @@ describe('sync outbox migration', () => {
     for (let index = 0; index < 3; index += 1) {
       database.prepare("INSERT INTO task_templates (id, workspace_id, name, tasks_json, created_at, updated_at) VALUES (?, ?, 'T', '[]', ?, ?)").run(randomUUID(), WORKSPACE_ID, now, now)
     }
-    DATABASE_MIGRATIONS.at(-1)!.apply(database, { startingVersion: 8 })
+    syncOutboxMigration.apply(database, { startingVersion: 8 })
     const rows = database.prepare('SELECT table_name, COUNT(*) AS count FROM sync_outbox GROUP BY table_name ORDER BY table_name').all()
     expect(rows).toEqual([{ table_name: 'task_templates', count: 3 }, { table_name: 'workspaces', count: 3 }])
     const sequences = database.prepare('SELECT change_seq FROM sync_outbox ORDER BY change_seq').pluck().all()

@@ -7,7 +7,7 @@ Still open: the documentation and CI changes of Phase 6, a real Supabase project
 This plan adds four capabilities to Dayplan without changing its local-first design:
 
 1. **Calendar**: month, week, and day views of recorded focus time, with hours worked per day.
-2. **Goals**: measurable yearly, monthly, and weekly goals with priority, deadline, and logged progress.
+2. **Goals**: measurable yearly, monthly, and weekly goals with priority, deadline, and logged progress. (Priority was later replaced by goal types, and Percentage and Stages measures were added; see ARCHITECTURE.md.)
 3. **Reviews**: end-of-week, end-of-month, and end-of-year checklists, announced by an alert bar.
 4. **Supabase backup**: one-way, duplicate-free upload of local data, a difference check, and a read-only Supabase view.
 
@@ -701,7 +701,7 @@ Run result: `{ uploaded: Record<table, number>, skippedActive: number, conflicts
 
 ## Later (not in this plan)
 
-- **Two-way sync:** download remote changes using the same `updated_at` and `deleted_at` rules, with newer-wins conflict handling and tombstones. Other apps writing to Supabase must use UUIDs, set `updated_at` on every change, and soft-delete.
+- **Two-way sync:** done for goals and progress; see "Sync with Supabase" in [ARCHITECTURE.md](ARCHITECTURE.md). For the other tables: download remote changes using the same `updated_at` and `deleted_at` rules, with newer-wins conflict handling and tombstones. Other apps writing to Supabase must use UUIDs, set `updated_at` on every change, and soft-delete.
 - **Link focus sessions to a Todoist task or goal**, so calendar blocks show what was worked on and goals can count focus hours automatically.
 - **Daily focus target and streaks.**
 - **Planned time blocks** on the calendar, compared with actual focus.

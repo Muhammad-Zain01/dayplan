@@ -9,7 +9,7 @@ export function niceMaximum(value: number, steps = 4): number {
 export function niceMinuteMaximum(seconds: number, steps = 4): number {
   const minutes = Math.max(1, seconds / 60)
   const roughStep = minutes / steps
-  const step = [1, 2, 5, 10, 15, 20, 30, 60, 90, 120, 180, 240].find((candidate) => candidate >= roughStep) ?? Math.ceil(roughStep / 60) * 60
+  const step = [1, 2, 5, 10, 15, 20, 30, 60, 90, 120, 180, 240, 300, 600, 900, 1200].find((candidate) => candidate >= roughStep) ?? Math.ceil(roughStep / 600) * 600
   return step * steps * 60
 }
 

@@ -1,3 +1,4 @@
+import { ActivityEdit, FocusStart } from '../../shared/activitySchemas'
 import { DEFAULT_FOCUS_TIMER_PREFERENCES, FOCUS_TIMER_DURATION_LIMITS, type FocusSessionKind, type FocusTimerSnapshot } from '../../shared/domain'
 import { FocusSessionRepository } from './FocusSessionRepository'
 
@@ -21,6 +22,7 @@ export class FocusTimerService {
     private readonly sessionRepository: FocusSessionRepository,
     private readonly notifier: FocusCompletionNotifier,
     private readonly clock: () => Date = () => new Date(),
+    private readonly notifyChange?: () => void,
   ) {
     const recovery = this.sessionRepository.recoverInterruptedSession(this.clock())
     if (recovery.completedDuringDowntime) this.notifier.notifyCompletion(recovery.session?.kind ?? 'focus', recovery.session?.workspaceId)
@@ -33,13 +35,26 @@ export class FocusTimerService {
     return this.createSnapshot(workspaceId)
   }
 
-  startFocus(workspaceId: string, minutes: number): FocusTimerSnapshot {
+  recentActivities(workspaceId: string): string[] {
+    return this.sessionRepository.recentActivities(workspaceId)
+  }
+
+  editActivity(workspaceId: string, sessionId: string, activity: string, allMatching = false): FocusTimerSnapshot {
+    const input = ActivityEdit.parse({ sessionId, activity, allMatching })
+    this.sessionRepository.editActivity(workspaceId, input.sessionId, input.activity, input.allMatching, this.clock())
+    this.notifyChange?.()
+    this.publish()
+    return this.getSnapshot(workspaceId)
+  }
+
+  startFocus(workspaceId: string, minutes: number, activity?: string, taskId?: string): FocusTimerSnapshot {
     if (!Number.isInteger(minutes) || minutes < FOCUS_TIMER_DURATION_LIMITS.focus.min || minutes > FOCUS_TIMER_DURATION_LIMITS.focus.max) {
       throw new Error('Focus duration must be between 1 and 240 minutes.')
     }
     this.ensureNoActiveSession(workspaceId)
     const now = this.clock()
-    this.sessionRepository.createSession(workspaceId, 'focus', minutes * 60, now)
+    const input = FocusStart.parse({ minutes, activity, taskId })
+    this.sessionRepository.createSession(workspaceId, 'focus', minutes * 60, now, input.activity, input.taskId)
     this.lastHeartbeatAt = now.getTime()
     this.startTicker()
     return this.publish(workspaceId)
@@ -144,7 +159,7 @@ export class FocusTimerService {
     const active = this.sessionRepository.getActiveSession()
     if (active) {
       const message = active.workspaceId === workspaceId
-        ? 'End or pause the current timer before starting another.'
+        ? 'End the current timer before starting another.'
         : 'A timer is active in another workspace. Switch to that workspace to control it before starting another.'
       throw new Error(message)
     }
@@ -190,6 +205,8 @@ export class FocusTimerService {
     elapsedSeconds = Math.min(session.targetSeconds, elapsedSeconds)
     return {
       sessionId: session.id,
+      ...(session.activity && { activity: session.activity }),
+      ...(session.taskId && { taskId: session.taskId }),
       workspaceId: session.workspaceId,
       kind: session.kind,
       status: session.status,
@@ -225,6 +242,7 @@ export class FocusTimerService {
   private stateSignature(snapshot: FocusTimerSnapshot): string {
     return JSON.stringify({
       sessionId: snapshot.sessionId,
+      activity: snapshot.activity,
       kind: snapshot.kind,
       status: snapshot.status,
       targetSeconds: snapshot.targetSeconds,

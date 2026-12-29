@@ -27,6 +27,7 @@ export function formatRelativeDay(value: string, today = todayKey()): string {
 }
 
 export function formatDuration(seconds: number): string {
+  if (seconds > 0 && seconds < 60) return seconds < 1 ? '<1s' : `${Math.floor(seconds)}s`
   const totalMinutes = Math.round(seconds / 60)
   const hours = Math.floor(totalMinutes / 60)
   const minutes = totalMinutes % 60
@@ -40,9 +41,7 @@ export function formatClock(seconds: number): string {
 }
 
 export function formatHour(hour: number): string {
-  if (hour === 0) return '12a'
-  if (hour === 12) return '12p'
-  return hour < 12 ? `${hour}a` : `${hour - 12}p`
+  return `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`
 }
 
 export function formatRefreshTime(value: string | undefined): string | null {

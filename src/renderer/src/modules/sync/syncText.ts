@@ -22,6 +22,7 @@ export function formatAgo(value: string, now: Date): string {
   return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value))
 }
 
+const goals = (count: number): string => `${count} ${count === 1 ? 'goal' : 'goals'}`
 const changes = (count: number): string => `${count} ${count === 1 ? 'change' : 'changes'}`
 
 export function syncTone(status: SyncStatus): SyncTone {
@@ -36,13 +37,13 @@ export function shortSyncText(status: SyncStatus): string {
     case 'offline': return 'Offline'
     case 'error': return 'Backup problem'
     case 'needs_confirmation': return 'Backup needs you'
-    default: return status.pendingChanges > 0 ? `${changes(status.pendingChanges)} waiting` : status.lastSuccessAt ? 'Backed up' : 'Backup starting'
+    default: return status.goalConflicts > 0 ? `${goals(status.goalConflicts)} to check` : status.pendingChanges > 0 ? `${changes(status.pendingChanges)} waiting` : status.lastSuccessAt ? 'Backed up' : 'Backup starting'
   }
 }
 
 export function syncText(status: SyncStatus, now: Date): string {
   const last = status.lastSuccessAt ? `Last synced ${formatAgo(status.lastSuccessAt, now)}` : 'Not synced yet'
-  const waiting = status.pendingChanges > 0 ? `${changes(status.pendingChanges)} waiting` : ''
+  const waiting = status.goalConflicts > 0 ? `${goals(status.goalConflicts)} to check` : status.pendingChanges > 0 ? `${changes(status.pendingChanges)} waiting` : ''
   switch (status.state) {
     case 'syncing': return waiting ? `Syncing… ${waiting}` : 'Syncing…'
     case 'offline': return 'Offline. Changes will upload when you’re back online.'

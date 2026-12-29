@@ -3,11 +3,12 @@ import type { FocusTimerSnapshot } from '../../shared/domain'
 import { FocusTimerService } from './FocusTimerService'
 import type { WorkspaceApplicationService } from '../workspaces/WorkspaceApplicationService'
 
+const FOCUS_MINUTES = [5, 15, 30, 60] as const
+
 export class FocusTrayController {
   private readonly tray: Tray
   private readonly statusItem: MenuItem
   private readonly pauseItem: MenuItem
-  private readonly endItem: MenuItem
   private readonly unsubscribe: () => void
 
   constructor(
@@ -16,6 +17,7 @@ export class FocusTrayController {
     private readonly timerService: FocusTimerService,
     private readonly workspaceService: WorkspaceApplicationService,
     private readonly onOpen: () => void,
+    private readonly requestFocus: (minutes: number) => void,
   ) {
     const icon = nativeImage.createFromPath(iconPath)
     if (icon.isEmpty()) throw new Error(`Dayplan tray icon could not be loaded: ${iconPath}`)
@@ -27,23 +29,14 @@ export class FocusTrayController {
     const menu = new Menu()
     menu.append(this.statusItem)
     menu.append(new MenuItem({ type: 'separator' }))
-    menu.append(new MenuItem({ label: 'Start 30-minute focus', click: () => this.runAction(() => this.timerService.startFocus(this.workspaceService.getActiveWorkspaceId(), 30)) }))
-    menu.append(new MenuItem({ label: 'Start 60-minute focus', click: () => this.runAction(() => this.timerService.startFocus(this.workspaceService.getActiveWorkspaceId(), 60)) }))
-    menu.append(new MenuItem({ label: 'Start 5-minute break', click: () => this.runAction(() => this.timerService.startBreak(this.workspaceService.getActiveWorkspaceId())) }))
+    for (const minutes of FOCUS_MINUTES) menu.append(new MenuItem({ label: `Start ${minutes}-minute focus`, click: () => this.requestFocus(minutes) }))
     this.pauseItem = new MenuItem({ label: 'Pause timer', click: () => this.runAction(() => {
       const snapshot = this.timerService.getSnapshot()
       if (snapshot.status === 'paused' && snapshot.workspaceId) return this.timerService.resume(snapshot.workspaceId)
       if (snapshot.status === 'running' && snapshot.workspaceId) return this.timerService.pause(snapshot.workspaceId)
       return snapshot
     }) })
-    this.endItem = new MenuItem({ label: 'End timer', click: () => this.runAction(() => {
-      const snapshot = this.timerService.getSnapshot()
-      return (snapshot.status === 'running' || snapshot.status === 'paused') && snapshot.workspaceId
-        ? this.timerService.endEarly(snapshot.workspaceId)
-        : snapshot
-    }) })
     menu.append(this.pauseItem)
-    menu.append(this.endItem)
     menu.append(new MenuItem({ type: 'separator' }))
     menu.append(new MenuItem({ label: `Open ${this.displayName}`, click: this.onOpen }))
     menu.append(new MenuItem({ label: `Quit ${this.displayName}`, click: () => app.quit() }))
@@ -64,7 +57,6 @@ export class FocusTrayController {
     const workspaceName = hasActiveSession && snapshot.workspaceId ? this.workspaceService.getWorkspace(snapshot.workspaceId).name : null
     this.statusItem.label = hasActiveSession ? `${mode}${workspaceName ? ` · ${workspaceName}` : ''} · ${state}` : snapshot.status === 'completed' ? `${mode} complete` : 'No timer running'
     this.pauseItem.label = snapshot.status === 'paused' ? 'Resume timer' : 'Pause timer'
-    this.endItem.label = snapshot.status === 'ended_early' ? 'Timer ended' : 'End timer'
     this.tray.setToolTip(hasActiveSession ? `${this.displayName} · ${mode}${workspaceName ? ` · ${workspaceName}` : ''} · ${state}` : this.displayName)
     if (process.platform === 'darwin') this.tray.setTitle(hasActiveSession ? remaining : '', { fontType: 'monospacedDigit' })
   }

@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server'
+import { Activity, TaskLink } from '../../shared/activitySchemas'
 import * as z from 'zod/v4'
 import { MAX_CALENDAR_DAYS } from '../../shared/calendarSchemas'
 import { addLocalDays, isDateKey, startOfLocalDay } from '../../shared/period'
@@ -11,7 +12,8 @@ const FocusCalendarSchema = z.object({
   to: z.iso.datetime(),
   blocks: z.array(z.object({
     intervalId: z.string(),
-    sessionId: z.string(),
+    session: z.object({ startedAt: z.iso.datetime(), endedAt: z.iso.datetime().nullable(), seconds: z.int().nonnegative(), target: z.int().positive() }).optional(),
+    activity: Activity.optional(), taskId: TaskLink.optional(), sessionId: z.string(),
     kind: z.enum(['focus', 'break']),
     sessionStatus: z.enum(['running', 'paused', 'completed', 'ended_early']),
     date: z.iso.date(),

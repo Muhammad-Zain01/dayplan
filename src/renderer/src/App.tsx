@@ -3,6 +3,7 @@ import { LoaderCircle, Timer, TriangleAlert } from 'lucide-react'
 import { APP_SECTIONS } from '../../shared/domain'
 import type { AppearanceMode, AppSection, DashboardMetrics, FocusDashboardMetrics, FocusTimerSnapshot, TaskDraft, TaskPatch, TodoistProject, TodoistTask, WorkspaceSetupStatus, WorkspaceSummary } from '../../shared/domain'
 import { AppPageRouter } from './components/AppPageRouter'
+import { ActivityProvider } from './modules/focus/ActivityDialog'
 import { AppSidebar } from './components/AppSidebar'
 import { TaskComposer } from './components/TaskComposer'
 import { WorkspaceCreateDialog } from './components/WorkspaceCreateDialog'
@@ -13,7 +14,7 @@ import { ReviewAlertBar } from './modules/reviews/ReviewAlertBar'
 import { ReviewProvider } from './modules/reviews/ReviewProvider'
 import { ReadSourceProvider, useReadSource } from './modules/sources/ReadSourceContext'
 import { SYNC_SETTINGS_ID } from './modules/sync/SupabaseSyncCard'
-import { SyncStatusProvider } from './modules/sync/SyncStatusContext'
+import { SyncStatusProvider, useSyncStatus } from './modules/sync/SyncStatusContext'
 import type { TaskSortState } from './pages/TasksPage'
 import { formatClock, todayKey } from './lib/format'
 
@@ -27,6 +28,7 @@ const SOURCE_SECTIONS: ReadonlySet<AppSection> = new Set(['calendar', 'goals', '
 function DayplanApp() {
   const confirm = useConfirm()
   const { setSource } = useReadSource()
+  const { status: syncStatus } = useSyncStatus()
   const [appReady, setAppReady] = useState(false)
   const [setupStatus, setSetupStatus] = useState<WorkspaceSetupStatus | null>(null)
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([])
@@ -35,6 +37,7 @@ function DayplanApp() {
   const [deviceTimer, setDeviceTimer] = useState<FocusTimerSnapshot | null>(null)
   const [workspaceCreateOpen, setWorkspaceCreateOpen] = useState(false)
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false)
+  const [collapsed,setCollapsed]=useState(()=>localStorage.getItem('sidebarCollapsed')==='true')
   const [section, setSection] = useState<AppSection>('dashboard')
   const [configured, setConfigured] = useState(false)
   const [tasks, setTasks] = useState<TodoistTask[]>([])
@@ -123,7 +126,7 @@ function DayplanApp() {
         setProjects([])
         return
       }
-      if (target === 'dashboard' || target === 'today' || target === 'tasks') setProjects(await window.dayplan.listProjects())
+      if (target === 'today' || target === 'tasks') setProjects(await window.dayplan.listProjects())
       if (target === 'dashboard' || target === 'analytics') setMetrics(await window.dayplan.getDashboardMetrics())
       if (target === 'today') {
         if (showCompletedToday) {
@@ -301,7 +304,8 @@ function DayplanApp() {
     setSection(target)
   }
 
-  function openBackupSettings(): void {
+  function openSyncStatus(): void {
+    if (syncStatus?.goalConflicts) return navigate('goals')
     navigate('settings')
     window.setTimeout(() => document.getElementById(SYNC_SETTINGS_ID)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50)
   }
@@ -313,8 +317,10 @@ function DayplanApp() {
   const showingToday = section === 'today'
 
   return (
-    <ReviewProvider workspaceId={activeWorkspace?.id ?? null}><div className="app-shell min-h-screen bg-background text-foreground">
+    <ReviewProvider workspaceId={activeWorkspace?.id ?? null}><div className={`app-shell min-h-screen bg-background text-foreground ${collapsed?"rail":""}`}>
       <AppSidebar
+        collapsed={collapsed}
+        toggle={()=>{localStorage.setItem('sidebarCollapsed',String(!collapsed));setCollapsed(!collapsed)}}
         section={section}
         todayCount={metrics ? metrics.dueToday + metrics.overdue : null}
         timer={deviceTimer}
@@ -324,10 +330,10 @@ function DayplanApp() {
         onNavigate={navigate}
         onSelectWorkspace={changeWorkspace}
         onCreateWorkspace={() => setWorkspaceCreateOpen(true)}
-        onOpenBackupSettings={openBackupSettings}
+        onOpenSyncStatus={openSyncStatus}
       />
 
-      <main className="main-content ml-[220px] min-h-screen max-[960px]:ml-[64px]">
+      <main className="main-content ml-[220px] min-h-screen rail:ml-[64px]">
         <div className="mx-auto w-full max-w-[1280px] px-8 pb-10 pt-8 max-[960px]:px-5 max-[960px]:pt-6">
           <ReviewAlertBar />
           {timerElsewhere && <div className="animate-rise mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-2.5 text-[13px] shadow-card">
@@ -338,12 +344,12 @@ function DayplanApp() {
             <span className="flex items-center gap-2"><TriangleAlert size={15} />{error}</span>
             <Button size="sm" variant="outline" onClick={() => void refresh(section)}>Retry</Button>
           </div>}
-          <div key={`${section}:${activeWorkspace?.id ?? ''}`}>
+          <ActivityProvider workspaceId={activeWorkspace?.id ?? null} key={`${section}:${activeWorkspace?.id ?? ''}`}>
             <AppPageRouter
               section={section}
               configured={configured}
               onNavigate={navigate}
-              dashboard={{ metrics, focusMetrics, loading, ownerName, projects, onNavigate: navigate, onCreate: openCreateTask, onEdit: openEditTask, onComplete: completeTask, onReopen: reopenTask, onDelete: deleteTask }}
+              dashboard={{ metrics, focusMetrics, loading, ownerName, onNavigate: navigate, onCreate: openCreateTask }}
               analytics={{ metrics, focusMetrics, loading }}
               focus={{ metrics: focusMetrics, onMetricsRefresh: refreshFocusMetrics }}
               tasks={{
@@ -382,7 +388,7 @@ function DayplanApp() {
                 onRemoved: () => { setConfigured(false); setSection('settings') },
               }}
             />
-          </div>
+          </ActivityProvider>
         </div>
       </main>
 

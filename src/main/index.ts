@@ -68,7 +68,7 @@ async function startApplication(): Promise<void> {
     mainWindow?.show()
     mainWindow?.focus()
   }, (workspaceId) => services.workspaceService.getWorkspace(workspaceId).name)
-  focusTimerService = new FocusTimerService(services.focusSessionRepository, focusNotifier)
+  focusTimerService = new FocusTimerService(services.focusSessionRepository, focusNotifier, undefined, services.localChanges.notify)
   powerMonitor.on('suspend', () => focusTimerService?.handleSystemSuspend())
   const createServer = (): McpServer => createMcpServer(services)
 
@@ -90,6 +90,10 @@ async function startApplication(): Promise<void> {
   focusTrayController = new FocusTrayController(identity.displayName, trayIconPath, focusTimerService, services.workspaceService, () => {
     mainWindow?.show()
     mainWindow?.focus()
+  }, (minutes) => {
+    mainWindow?.show()
+    mainWindow?.focus()
+    mainWindow?.webContents.send('focus-timer:request', minutes)
   })
 
   const appearance = services.settingsService.getAppearance()
@@ -163,7 +167,7 @@ async function startApplication(): Promise<void> {
     reviewScheduler?.refresh()
     services.syncScheduler.notifyLocalChange()
   })
-  new CalendarIpcController(services.focusCalendarService, services.workspaceService).register(ipcRouter)
+  new CalendarIpcController(services.focusCalendarService, services.dailyActivityService, services.workspaceService).register(ipcRouter)
   new GoalIpcController(services.goalService, services.workspaceService).register(ipcRouter)
   new ReviewIpcController(services.reviewService, services.workspaceService).register(ipcRouter)
   new SyncIpcController(services.syncApplicationService).register(ipcRouter)

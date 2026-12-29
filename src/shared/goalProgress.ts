@@ -1,4 +1,5 @@
 import type { Goal, GoalPace, GoalProgress, GoalWithProgress } from './domain'
+import type { GoalStage, GoalType } from './goalKinds'
 import { localDateKey, localDaysBetween, periodEndExclusive, type PeriodType } from './period'
 
 const PACE_TOLERANCE_PERCENT = 10
@@ -22,7 +23,24 @@ function paceFor(percent: number, expectedPercent: number): GoalPace {
   return percent < expectedPercent - PACE_TOLERANCE_PERCENT ? 'behind' : 'on_track'
 }
 
-export function goalProgress(goal: Goal, value: number, today: string): GoalProgress {
+/** Compares the reached stage with the dated ones. Without dates there is nothing to compare. */
+function stagePace(stages: readonly GoalStage[], reached: number, today: string): GoalPace | null {
+  const dated = stages.flatMap((stage, index) => index > 0 && stage.date ? [{ index, date: stage.date }] : [])
+  if (dated.length === 0) return null
+  const due = dated.filter((stage) => stage.date < today).at(-1)?.index ?? 0
+  if (reached < due) return 'behind'
+  const next = dated.find((stage) => stage.date >= today && stage.index > due)
+  return reached >= stages.length - 1 || (next && reached >= next.index) ? 'ahead' : 'on_track'
+}
+
+function goalPace(goal: Goal, value: number, percent: number, today: string): GoalPace | null {
+  if (goal.measure === 'stages') return goal.stages && stagePace(goal.stages, value, today)
+  // A carried percentage or checklist starts where the last one stopped, so the time used says nothing about it.
+  if ((goal.measure === 'percentage' || goal.measure === 'checklist') && goal.carriedFromGoalId) return null
+  return paceFor(percent, elapsedShare(goal.periodType, goal.periodStart, today) * 100)
+}
+
+export function goalProgress(goal: Goal, value: number, today: string, doneItemIds: readonly string[] = []): GoalProgress {
   const rounded = roundAmount(value)
   const percent = Math.floor(rounded / goal.targetValue * 100 + 1e-9)
   return {
@@ -30,27 +48,40 @@ export function goalProgress(goal: Goal, value: number, today: string): GoalProg
     percent,
     remaining: Math.max(0, roundAmount(goal.targetValue - rounded)),
     isOverdue: goal.status === 'active' && goal.deadline < today,
-    pace: paceFor(percent, elapsedShare(goal.periodType, goal.periodStart, today) * 100),
+    pace: goalPace(goal, rounded, percent, today),
+    doneItemIds: [...doneItemIds],
   }
 }
 
-export function withProgress(goal: Goal, value: number, parentTitle: string | null, now: Date): GoalWithProgress {
-  return { ...goal, parentTitle, progress: goalProgress(goal, value, localDateKey(now)) }
+export function withProgress(goal: Goal, value: number, parentTitle: string | null, now: Date, doneItemIds: readonly string[] = []): GoalWithProgress {
+  return { ...goal, parentTitle, linked: [], progress: goalProgress(goal, value, localDateKey(now), doneItemIds) }
 }
 
-/** Active goals first, then the most important, then the earliest deadline. */
+/** Completes a goal as soon as its progress reaches the target and reopens it if the total drops again. */
+export function withReachedStatus(goal: Goal, total: number, now: Date): Goal {
+  const reached = total >= goal.targetValue
+  return { ...goal, status: reached ? 'completed' : 'active', completedAt: reached ? goal.completedAt ?? now.toISOString() : null }
+}
+
+const TYPE_ORDER: Record<GoalType, number> = { primary: 0, secondary: 1, supporting: 2 }
+
+/** Active goals first, then primary before secondary and supporting, then the earliest deadline. */
 export function compareGoals(left: Goal, right: Goal): number {
   return Number(left.status !== 'active') - Number(right.status !== 'active')
-    || right.priority - left.priority
+    || TYPE_ORDER[left.type] - TYPE_ORDER[right.type]
     || left.deadline.localeCompare(right.deadline)
     || left.createdAt.localeCompare(right.createdAt)
     || left.id.localeCompare(right.id)
 }
 
-/** A parent covers a longer period that overlaps the child's, so a week that spans two months can use either. */
-export function canBeParent(parent: Pick<Goal, 'periodType' | 'periodStart'>, child: Pick<Goal, 'periodType' | 'periodStart'>): boolean {
+/**
+ * Whether a goal can follow another: one from a longer period that overlaps its own. Only a supporting
+ * goal can also help a goal in the same period.
+ */
+export function canBeParent(parent: Pick<Goal, 'periodType' | 'periodStart'>, child: Pick<Goal, 'type' | 'periodType' | 'periodStart'>): boolean {
   const rank = { week: 0, month: 1, year: 2 } as const
-  if (rank[parent.periodType] <= rank[child.periodType]) return false
+  if (parent.periodType === child.periodType) return child.type === 'supporting' && parent.periodStart === child.periodStart
+  if (rank[parent.periodType] < rank[child.periodType]) return false
   return parent.periodStart < periodEndExclusive(child.periodType, child.periodStart)
     && child.periodStart < periodEndExclusive(parent.periodType, parent.periodStart)
 }

@@ -1,4 +1,5 @@
-import type { SupabaseConnectionStatus, SyncDifferenceReport, SyncStatus } from '../../shared/domain'
+import type { GoalConflict, GoalConflictChoice, SupabaseConnectionStatus, SyncDifferenceReport, SyncStatus } from '../../shared/domain'
+import type { GoalSyncService } from './goals/GoalSyncService'
 import type { SupabaseConnectionService } from './SupabaseConnectionService'
 import type { SyncDifferenceService } from './SyncDifferenceService'
 import type { SyncScheduler } from './SyncScheduler'
@@ -11,6 +12,7 @@ export class SyncApplicationService {
     private readonly sync: SyncService,
     private readonly scheduler: SyncScheduler,
     private readonly differences: SyncDifferenceService,
+    private readonly goalSync: GoalSyncService,
   ) {}
 
   getConnectionStatus(): SupabaseConnectionStatus {
@@ -67,6 +69,16 @@ export class SyncApplicationService {
     if (state === 'offline') throw new Error('You’re offline. The records are queued and will upload when you’re back online.')
     if (state === 'error' && error) throw new Error(error.message)
     return this.differences.check()
+  }
+
+  listGoalConflicts(): GoalConflict[] {
+    return this.goalSync.listConflicts()
+  }
+
+  async resolveGoalConflict(goalId: string, choice: GoalConflictChoice): Promise<SyncStatus> {
+    this.goalSync.resolve(goalId, choice)
+    this.scheduler.handleOutcome(await this.sync.runAgain())
+    return this.sync.getStatus()
   }
 
   private assertConfigured(): void {

@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import type { SyncBatch, SyncRow } from './remote/RemoteStore'
+import { storable } from './storable'
 import { localExpression, SYNCED_TABLES, SYNCED_TABLE_NAMES, syncedTable, type SyncedTableName } from './syncedTables'
 
 export interface OutboxEntry {
@@ -29,16 +30,6 @@ const ACTIVE_ENTRIES = `(
   OR (table_name = 'focus_intervals' AND row_id IN (SELECT id FROM focus_intervals WHERE session_id IN (${ACTIVE_SESSIONS})))
 )`
 
-// Postgres can't store these characters, and one of them would block every later upload.
-const UNSTORABLE = /\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g
-
-function storable(value: unknown): unknown {
-  if (typeof value === 'string') return value.replace(UNSTORABLE, '\uFFFD')
-  if (Array.isArray(value)) return value.map(storable)
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, storable(entry)]))
-  return value
-}
-
 /** The queue of local changes waiting for upload. Database triggers fill it, whichever process made the change. */
 export class SyncOutboxRepository {
   constructor(private readonly database: Database.Database) {}
@@ -51,17 +42,19 @@ export class SyncOutboxRepository {
     return this.count(ACTIVE_ENTRIES)
   }
 
-  readBatch(afterChange: number, limit: number): PendingBatch {
+  /** `held` records stay queued and out of the batch. */
+  readBatch(afterChange: number, limit: number, held: ReadonlySet<string> = new Set()): PendingBatch {
     // One read transaction, so every row matches the change number read with it.
     return this.database.transaction((): PendingBatch => {
       const found = this.database.prepare(`
-        SELECT table_name, row_id, change_seq FROM sync_outbox WHERE change_seq > ? AND NOT ${ACTIVE_ENTRIES} ORDER BY change_seq LIMIT ?
-      `).all(afterChange, limit) as OutboxRow[]
+        SELECT table_name, row_id, change_seq FROM sync_outbox WHERE change_seq > ? AND NOT ${ACTIVE_ENTRIES}
+          AND row_id NOT IN (SELECT value FROM json_each(?)) ORDER BY change_seq LIMIT ?
+      `).all(afterChange, JSON.stringify([...held]), limit) as OutboxRow[]
       const entries = new Map<string, OutboxEntry>()
       const rows = new Map<SyncedTableName, SyncRow[]>(SYNCED_TABLE_NAMES.map((name) => [name, []]))
       let next = found.map((row) => this.toEntry(row))
       while (next.length > 0) {
-        const added = next.filter((entry) => !entries.has(this.key(entry)))
+        const added = next.filter((entry) => !entries.has(this.key(entry)) && !held.has(entry.rowId))
         for (const entry of added) entries.set(this.key(entry), entry)
         next = this.load(added, rows)
       }
@@ -88,6 +81,10 @@ export class SyncOutboxRepository {
 
   enqueue(tableName: SyncedTableName, rowIds: readonly string[]): void {
     this.database.transaction(() => this.enqueueRows(tableName, rowIds)).immediate()
+  }
+
+  remove(tableName: SyncedTableName, rowId: string): void {
+    this.database.prepare('DELETE FROM sync_outbox WHERE table_name = ? AND row_id = ?').run(tableName, rowId)
   }
 
   queuedIds(tableName: SyncedTableName): Set<string> {

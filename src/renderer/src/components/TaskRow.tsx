@@ -1,5 +1,6 @@
+import { useActivities } from '@/modules/focus/ActivityDialog'
 import { useState } from 'react'
-import { CalendarDays, GripVertical, Hash, Pencil, RotateCcw, Tag, Trash2 } from 'lucide-react'
+import { CalendarDays, GripVertical, Hash, Pencil, RotateCcw, Tag, Timer, Trash2 } from 'lucide-react'
 import type { TodoistTask } from '../../../shared/domain'
 import { formatRelativeDay, todayKey } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -15,7 +16,7 @@ interface TaskRowProps {
   reorderable?: boolean
   dragHandleRef?: React.Ref<HTMLButtonElement>
   dragHandleAttributes?: React.ButtonHTMLAttributes<HTMLButtonElement>
-  dragHandleListeners?: React.DOMAttributes<HTMLButtonElement>
+  dragHandleListeners?: React.DOMAttributes<HTMLButtonElement> | undefined
 }
 
 const priorityTone: Record<number, { ring: string; fill: string; text: string; label: string }> = {
@@ -26,6 +27,7 @@ const priorityTone: Record<number, { ring: string; fill: string; text: string; l
 }
 
 export function TaskRow({ task, projectName, onComplete, onReopen, onEdit, onDelete, reorderable = false, dragHandleRef, dragHandleAttributes, dragHandleListeners }: TaskRowProps) {
+  const openActivity = useActivities()
   const [busy, setBusy] = useState(false)
   const [completing, setCompleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -78,6 +80,7 @@ export function TaskRow({ task, projectName, onComplete, onReopen, onEdit, onDel
         {error && <p role="alert" className="animate-rise mt-1.5 text-xs text-destructive">{error}</p>}
       </div>
       <div className="flex shrink-0 translate-x-1 items-center gap-0.5 opacity-0 transition-[opacity,transform] duration-150 group-hover:translate-x-0 group-hover:opacity-100 focus-within:translate-x-0 focus-within:opacity-100">
+        {!done && <Button size="icon" variant="ghost" className="h-7 w-7" title="Focus on task" aria-label="Focus on task" onClick={() => openActivity({ activity: task.content.replace(/\s+/g, ' ').slice(0, 200), taskId: task.id, prompt: true, navigate: true })}><Timer size={14}/></Button>}
         {task.is_completed
           ? <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Reopen task" title="Reopen" disabled={busy} onClick={() => void run(() => onReopen(task))}><RotateCcw size={14} /></Button>
           : <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Edit task" title="Edit" onClick={() => onEdit(task)}><Pencil size={14} /></Button>}

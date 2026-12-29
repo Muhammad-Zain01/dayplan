@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ClipboardCheck } from 'lucide-react'
-import type { ReadSource, ReviewHistory as ReviewHistoryData } from '../../../../shared/domain'
+import type { ReviewHistory as ReviewHistoryData } from '../../../../shared/domain'
 import { periodLabel, type PeriodType } from '../../../../shared/period'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -8,13 +8,12 @@ import { Notice } from '@/components/ui/field'
 import { Segmented } from '@/components/ui/segmented'
 import { Skeleton } from '@/components/ui/skeleton'
 import { errorMessage } from '@/lib/errors'
-import { subscribeToSource } from '@/modules/sources/sourceChanges'
 import { useReviews } from '@/modules/reviews/ReviewProvider'
 
 const OPTIONS = [{ value: 'week' as const, label: 'Weeks' }, { value: 'month' as const, label: 'Months' }, { value: 'year' as const, label: 'Years' }]
 const HISTORY_LIMIT = 26
 
-export function ReviewHistory({ source }: { source: ReadSource }) {
+export function ReviewHistory() {
   const { startReviews } = useReviews()
   const [periodType, setPeriodType] = useState<PeriodType>('week')
   const [history, setHistory] = useState<ReviewHistoryData | null>(null)
@@ -23,15 +22,15 @@ export function ReviewHistory({ source }: { source: ReadSource }) {
   useEffect(() => {
     let active = true
     const load = (): void => {
-      void window.dayplan.getReviewHistory({ periodType, limit: HISTORY_LIMIT }, source)
+      void window.dayplan.getReviewHistory({ periodType, limit: HISTORY_LIMIT })
         .then((next) => { if (active) { setHistory(next); setError(null) } })
         .catch((caught: unknown) => { if (active) setError(errorMessage(caught, 'Past reviews could not be loaded.')) })
     }
     setHistory(null)
     load()
-    const unsubscribe = subscribeToSource(source, load)
+    const unsubscribe = window.dayplan.onDataChanged(load)
     return () => { active = false; unsubscribe() }
-  }, [periodType, source])
+  }, [periodType])
 
   return <section aria-label="Review history">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

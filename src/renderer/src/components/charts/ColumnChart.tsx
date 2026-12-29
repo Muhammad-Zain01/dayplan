@@ -18,9 +18,10 @@ interface ColumnChartProps {
   formatTick?: (value: number) => string
   maximum?: number
   average?: number
+  onSelect?: (key:string)=>void
+  currentKey?: string
   highlightKey?: string
   height?: number
-  compact?: boolean
   labelEvery?: number
   emptyMessage?: string
 }
@@ -28,20 +29,20 @@ interface ColumnChartProps {
 const axisWidth = 36
 const axisBand = 24
 
-export function ColumnChart({ data, color, label, formatValue, formatTick = formatValue, maximum, average, highlightKey, height = 220, compact = false, labelEvery, emptyMessage = 'No data yet' }: ColumnChartProps) {
+export function ColumnChart({ onSelect,currentKey,data, color, label, formatValue, formatTick = formatValue, maximum, average, highlightKey, height = 220, labelEvery, emptyMessage = 'No data yet' }: ColumnChartProps) {
   const [containerRef, width] = useElementWidth<HTMLDivElement>()
   const [active, setActive] = useState<number | null>(null)
   const peak = Math.max(0, ...data.map((datum) => datum.value))
   const top = maximum ?? niceMaximum(peak)
-  const left = compact ? 0 : axisWidth
-  const plotTop = compact ? 4 : 10
-  const plotBottom = height - (compact ? 2 : axisBand)
+  const left = axisWidth
+  const plotTop = 10
+  const plotBottom = height - axisBand
   const plotHeight = plotBottom - plotTop
   const plotWidth = Math.max(0, width - left)
   const slot = data.length ? plotWidth / data.length : 0
-  const barWidth = Math.max(2, Math.min(compact ? 14 : 28, slot * (data.length > 40 ? 0.7 : 0.62)))
+  const barWidth = Math.max(2, Math.min(28, slot * (data.length > 40 ? 0.7 : 0.62)))
   const averageY = average !== undefined && average > 0 ? plotBottom - (average / top) * plotHeight : null
-  const ticks = compact ? [] : [0, 0.5, 1].map((fraction) => fraction * top)
+  const ticks = [0, 0.5, 1].map((fraction) => fraction * top)
   const every = labelEvery ?? (data.length <= 14 ? 1 : data.length <= 31 ? 5 : 15)
   const activeDatum = active === null ? undefined : data[active]
   const empty = peak === 0
@@ -53,6 +54,7 @@ export function ColumnChart({ data, color, label, formatValue, formatTick = form
       const step = event.key === 'ArrowRight' ? 1 : -1
       setActive((current) => Math.min(data.length - 1, Math.max(0, (current ?? (step > 0 ? -1 : data.length)) + step)))
     }
+    if(event.key==='Enter' && activeDatum && onSelect)onSelect(activeDatum.key)
     if (event.key === 'Escape') setActive(null)
   }
 
@@ -60,9 +62,9 @@ export function ColumnChart({ data, color, label, formatValue, formatTick = form
     ref={containerRef}
     className="relative w-full outline-none focus-visible:rounded-lg focus-visible:ring-[3px] focus-visible:ring-ring"
     style={{ height }}
-    role="img"
-    aria-label={label}
-    tabIndex={compact ? -1 : 0}
+    role={onSelect ? "group" : "img"}
+    aria-label={onSelect ? label+" Use arrow keys and Enter to open history." : label}
+    tabIndex={0}
     onKeyDown={onKeyDown}
     onBlur={() => setActive(null)}
     onPointerLeave={() => setActive(null)}
@@ -80,9 +82,10 @@ export function ColumnChart({ data, color, label, formatValue, formatTick = form
         const barHeight = (datum.value / top) * plotHeight
         const isHighlight = datum.key === highlightKey
         return <g key={datum.key}>
+          {currentKey === datum.key && <rect x={left+index*slot} width={slot} y={plotTop} height={plotHeight} fill="var(--primary)" opacity={0.12} rx={4}/>}
           {datum.value > 0
             ? <path
-              d={topRoundedBar(x, plotBottom - barHeight, barWidth, barHeight, compact ? 3 : 4)}
+              d={topRoundedBar(x, plotBottom - barHeight, barWidth, barHeight)}
               fill={color}
               fillOpacity={highlightKey && !isHighlight ? 0.55 : 1}
               className="chart-bar"
@@ -90,20 +93,22 @@ export function ColumnChart({ data, color, label, formatValue, formatTick = form
               style={{ animationDelay: `${Math.min(index * (data.length > 31 ? 6 : 18), 360)}ms` }}
             />
             : <rect x={x} y={plotBottom - 2} width={barWidth} height={2} rx={1} fill="var(--chart-grid)" className="chart-bar" data-active={active === index} />}
-          {!compact && (index % every === 0 || index === data.length - 1) && (data.length - 1 - index >= every / 2 || index === data.length - 1)
-            && <text x={x + barWidth / 2} y={height - 6} textAnchor="middle" className={cn('text-[10px]', isHighlight ? 'fill-foreground font-medium' : 'fill-subtle-foreground')}>{datum.axisLabel}</text>}
+          {(index % every === 0 || index === data.length - 1) && (data.length - 1 - index >= every * 0.8 || index === data.length - 1)
+            && <text x={x + barWidth / 2} y={height - 6} textAnchor={index === data.length-1 && slot<42?'end':'middle'} className={cn('text-[10px]', isHighlight ? 'fill-foreground font-medium' : 'fill-subtle-foreground')}>{datum.axisLabel}</text>}
           <rect
             x={left + index * slot}
             y={plotTop}
             width={slot}
-            height={plotHeight + (compact ? 2 : axisBand)}
+            height={plotHeight + axisBand}
             fill="transparent"
+            className={onSelect ? 'cursor-pointer' : ''}
+            onClick={()=>onSelect?.(datum.key)}
             onPointerEnter={() => setActive(index)}
             onPointerMove={() => setActive(index)}
           />
         </g>
       })}
-      {averageY !== null && !compact && (() => {
+      {averageY !== null && (() => {
         const y = averageY
         return <g pointerEvents="none">
           <line x1={left} x2={width} y1={y} y2={y} stroke="var(--foreground)" strokeOpacity="0.45" strokeWidth="1" />
@@ -111,7 +116,7 @@ export function ColumnChart({ data, color, label, formatValue, formatTick = form
         </g>
       })()}
     </svg>}
-    {empty && !compact && <div className="pointer-events-none absolute inset-x-0 top-[38%] text-center text-xs text-muted-foreground">{emptyMessage}</div>}
+    {empty && <div className="pointer-events-none absolute inset-x-0 top-[38%] text-center text-xs text-muted-foreground">{emptyMessage}</div>}
     {activeDatum && active !== null && width > 0 && <ChartTooltip
       x={left + active * slot + slot / 2}
       y={plotBottom - (activeDatum.value / top) * plotHeight}

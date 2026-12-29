@@ -33,29 +33,29 @@ export interface PositionedBlock {
  * Places one day's blocks. Short blocks grow to a clickable height, but always leave a gap
  * before the next block and stay inside the day.
  */
-export function layoutDayBlocks(blocks: readonly FocusCalendarBlock[]): PositionedBlock[] {
+export function layoutDayBlocks(blocks: readonly FocusCalendarBlock[], hourHeight=HOUR_HEIGHT): PositionedBlock[] {
+  const dayHeight=hourHeight*24
+  const position=(value:number)=>value*hourHeight/60
   const sorted = [...blocks].sort((left, right) => left.start.localeCompare(right.start))
   let previousBottom = 0
   return sorted.map((block, index) => {
-    const naturalTop = minutesToPixels(minutesIntoDay(block.date, block.start))
-    const naturalBottom = minutesToPixels(minutesIntoDay(block.date, block.end))
-    const top = Math.min(Math.max(naturalTop, previousBottom), DAY_HEIGHT - SMALLEST_HEIGHT)
+    const naturalTop = position(minutesIntoDay(block.date, block.start))
+    const naturalBottom = position(minutesIntoDay(block.date, block.end))
+    const top = Math.min(Math.max(naturalTop, previousBottom), dayHeight - SMALLEST_HEIGHT)
     const next = sorted[index + 1]
-    const limit = next ? Math.max(top, minutesToPixels(minutesIntoDay(next.date, next.start))) : DAY_HEIGHT
+    const limit = next ? Math.max(top, position(minutesIntoDay(next.date, next.start))) : dayHeight
     const height = Math.max(SMALLEST_HEIGHT, naturalBottom - top, Math.min(MIN_VISIBLE_HEIGHT, limit - top - PAUSE_GAP))
-    const clipped = Math.min(height, DAY_HEIGHT - top)
+    const clipped = Math.min(height, dayHeight - top)
     previousBottom = top + clipped
     return { block, top, height: clipped }
   })
 }
 
-/** Four tint steps for a day's focus time; 0 means no focus. */
-export function intensityStep(focusSeconds: number): 0 | 1 | 2 | 3 | 4 {
-  const hours = focusSeconds / 3600
-  if (hours <= 0) return 0
-  if (hours < 1) return 1
-  if (hours < 3) return 2
-  return hours < 5 ? 3 : 4
+const FULL_BAR_SECONDS = 4 * 3600
+
+/** Length of a day's bar from 0 to 1, compared with the busiest day shown. A quiet month never fills its bars. */
+export function dayBarShare(focusSeconds: number, busiestSeconds: number): number {
+  return Math.max(0, focusSeconds) / Math.max(FULL_BAR_SECONDS, busiestSeconds)
 }
 
 export interface VisibleRange {
@@ -79,7 +79,8 @@ export function visibleRange(view: CalendarView, anchor: string): VisibleRange {
   const end = nextPeriodStart(view, start)
   if (view === 'week') return { from: start, to: end, summaryFrom: start, summaryTo: end, label: dateRangeLabel(start, addLocalDays(end, -1)) }
   const gridStart = periodStartFor('week', startOfLocalDay(start))
-  return { from: gridStart, to: addLocalDays(gridStart, 42), summaryFrom: start, summaryTo: end, label: periodLabel('month', start) }
+  const lastWeek = periodStartFor('week', startOfLocalDay(addLocalDays(end, -1)))
+  return { from: gridStart, to: nextPeriodStart('week', lastWeek), summaryFrom: start, summaryTo: end, label: periodLabel('month', start) }
 }
 
 export function shiftAnchor(view: CalendarView, anchor: string, direction: -1 | 1): string {

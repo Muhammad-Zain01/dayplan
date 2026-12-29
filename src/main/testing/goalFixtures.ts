@@ -25,7 +25,7 @@ export class GoalFixture {
   readonly sources = new ReadSourceSelector({ focus: new FocusSessionRepository(this.database), goals: new LocalGoalReader(this.goals, this.progress), reviews: this.reviews, templates: new TaskTemplateRepository(this.database) })
   readonly onChange = vi.fn()
   readonly service = new GoalService(this.database, this.goals, this.progress, this.sources, this.workspaces, this.onChange, () => this.now)
-  readonly reviewService = new ReviewService(this.database, this.reviews, this.goals, this.sources, this.workspaces, this.onChange, () => this.now)
+  readonly reviewService = new ReviewService(this.database, this.reviews, this.goals, this.progress, this.sources, this.workspaces, this.onChange, () => this.now)
 
   cleanUp(): void {
     this.testDatabase.cleanUp()
@@ -35,5 +35,5 @@ export class GoalFixture {
 export function goalDraft(changes: Partial<GoalDraft> = {}): GoalDraft {
   const periodType = changes.periodType ?? 'week'
   const periodStart = changes.periodStart ?? { week: '2026-12-14', month: '2026-12-01', year: '2026-01-01' }[periodType]
-  return { periodType, periodStart, title: 'Write posts', targetValue: 4, unit: 'posts', priority: 3, deadline: periodLastDay(periodType, periodStart), ...changes }
+  return { periodType, periodStart, title: 'Write posts', type: changes.parentGoalId ? 'supporting' : 'secondary', measure: 'number', targetValue: 4, unit: 'posts', deadline: periodLastDay(periodType, periodStart), ...changes }
 }

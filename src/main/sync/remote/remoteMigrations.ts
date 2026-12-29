@@ -127,4 +127,51 @@ export const REMOTE_MIGRATIONS: readonly RemoteMigration[] = [{
     )`,
     `CREATE INDEX period_review_items_review ON dayplan.period_review_items(review_id)`,
   ],
+}, {
+  version: 2,
+  statements: ['ALTER TABLE dayplan.focus_sessions ADD COLUMN activity text, ADD COLUMN task_id text'],
+}, {
+  // Goals can be edited in the Supabase dashboard, where nobody fills in change times by hand.
+  version: 3,
+  statements: [
+    `CREATE FUNCTION dayplan.set_updated_at() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+      BEGIN
+        IF NEW.updated_at = OLD.updated_at THEN
+          NEW.updated_at := greatest(date_trunc('milliseconds', now()), OLD.updated_at + interval '1 millisecond');
+        END IF;
+        RETURN NEW;
+      END $$`,
+    ...['goals', 'goal_progress_entries'].flatMap((table) => [
+      `CREATE TRIGGER set_updated_at BEFORE UPDATE ON dayplan.${table} FOR EACH ROW EXECUTE FUNCTION dayplan.set_updated_at()`,
+      `ALTER TABLE dayplan.${table} ALTER COLUMN id SET DEFAULT gen_random_uuid(),
+        ALTER COLUMN created_at SET DEFAULT date_trunc('milliseconds', now()), ALTER COLUMN updated_at SET DEFAULT date_trunc('milliseconds', now())`,
+    ]),
+    `ALTER TABLE dayplan.goals ALTER COLUMN status SET DEFAULT 'active', ALTER COLUMN priority SET DEFAULT 1`,
+  ],
+}, {
+  // Goal types replace priority, converted the same way as on each computer. Change times must not move.
+  version: 4,
+  statements: [
+    `ALTER TABLE dayplan.goals
+      ADD COLUMN goal_type text NOT NULL DEFAULT 'secondary' CHECK (goal_type IN ('primary', 'secondary', 'supporting')),
+      ADD COLUMN measure text NOT NULL DEFAULT 'number' CHECK (measure IN ('number', 'percentage', 'stages')),
+      ADD COLUMN stages text`,
+    `ALTER TABLE dayplan.goals DISABLE TRIGGER set_updated_at`,
+    `UPDATE dayplan.goals AS goal SET goal_type = CASE
+      WHEN goal.parent_goal_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM dayplan.goals child WHERE child.parent_goal_id = goal.id AND child.deleted_at IS NULL) THEN 'supporting'
+      WHEN goal.priority = 4 THEN 'primary'
+      ELSE 'secondary' END`,
+    `UPDATE dayplan.goals SET parent_goal_id = NULL WHERE goal_type <> 'supporting' AND parent_goal_id IS NOT NULL`,
+    `ALTER TABLE dayplan.goals ENABLE TRIGGER set_updated_at`,
+    `ALTER TABLE dayplan.goals DROP COLUMN priority`,
+  ],
+}, {
+  version: 5,
+  statements: [
+    `ALTER TABLE dayplan.goals
+      DROP CONSTRAINT goals_measure_check,
+      ADD CONSTRAINT goals_measure_check CHECK (measure IN ('number', 'percentage', 'stages', 'checklist')),
+      ADD COLUMN checklist text`,
+    `ALTER TABLE dayplan.goal_progress_entries ADD COLUMN item_id uuid`,
+  ],
 }]

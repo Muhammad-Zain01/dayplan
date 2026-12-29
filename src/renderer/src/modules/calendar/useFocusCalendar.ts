@@ -14,7 +14,7 @@ export interface FocusCalendarState {
 }
 
 /** Loads the visible range and keeps a running local block growing. */
-export function useFocusCalendar(from: string, to: string, source: ReadSource): FocusCalendarState {
+export function useFocusCalendar(from: string, to: string, source: ReadSource, report = false): FocusCalendarState {
   const [range, setRange] = useState<FocusCalendarRange | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -23,7 +23,8 @@ export function useFocusCalendar(from: string, to: string, source: ReadSource): 
   const load = useCallback(async (): Promise<void> => {
     const request = ++requestId.current
     try {
-      const next = await window.dayplan.getFocusCalendar(startOfLocalDay(from).toISOString(), startOfLocalDay(to).toISOString(), source)
+      const read = report ? window.dayplan.getActivityRange : window.dayplan.getFocusCalendar
+      const next = await read(startOfLocalDay(from).toISOString(), startOfLocalDay(to).toISOString(), source)
       if (request !== requestId.current) return
       setRange(next)
       setError(null)
@@ -32,7 +33,7 @@ export function useFocusCalendar(from: string, to: string, source: ReadSource): 
     } finally {
       if (request === requestId.current) setLoading(false)
     }
-  }, [from, to, source])
+  }, [from, to, source, report])
 
   useEffect(() => {
     setRange(null)
@@ -44,16 +45,19 @@ export function useFocusCalendar(from: string, to: string, source: ReadSource): 
 
   useEffect(() => {
     if (source !== 'local') return subscribeToSource(source, () => void load())
+    const refresh = () => void load()
+    const unsubscribeChanges=subscribeToSource('local',refresh)
     let lastState: string | null = null
     let lastLoad = Date.now()
-    return window.dayplan.onFocusTimerState((snapshot) => {
+    const unsubscribe = window.dayplan.onFocusTimerState((snapshot) => {
       const state = `${snapshot.sessionId}:${snapshot.status}`
       const stateChanged = state !== lastState
       lastState = state
-      if (!stateChanged && (snapshot.status !== 'running' || Date.now() - lastLoad < LIVE_REFRESH_MS)) return
+      if (!stateChanged && (snapshot.status !== 'running' || Date.now() - lastLoad < (report ? 60000 : LIVE_REFRESH_MS))) return
       lastLoad = Date.now()
       void load()
     })
+    return () => { unsubscribe(); unsubscribeChanges() }
   }, [load, source])
 
   const reload = useCallback((): void => { setLoading(true); void load() }, [load])

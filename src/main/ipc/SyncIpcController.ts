@@ -1,4 +1,4 @@
-import { SaveConnectionRequestSchema } from '../../shared/syncSchemas'
+import { ResolveGoalConflictRequestSchema, SaveConnectionRequestSchema } from '../../shared/syncSchemas'
 import type { SyncApplicationService } from '../sync/SyncApplicationService'
 import { parseInput, type IpcRouter } from './IpcRouter'
 
@@ -16,5 +16,10 @@ export class SyncIpcController {
     router.handle('sync:confirm-project-upload', () => this.syncService.confirmProjectUpload())
     router.handle('sync:check-differences', () => this.syncService.checkDifferences())
     router.handle('sync:repair-differences', () => this.syncService.repairDifferences())
+    router.handle('sync:list-goal-conflicts', () => this.syncService.listGoalConflicts())
+    router.handle('sync:resolve-goal-conflict', (_event, input) => {
+      const { goalId, choice } = parseInput(ResolveGoalConflictRequestSchema, input)
+      return this.syncService.resolveGoalConflict(goalId, choice)
+    })
   }
 }

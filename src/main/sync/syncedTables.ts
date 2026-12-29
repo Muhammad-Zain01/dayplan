@@ -42,7 +42,7 @@ export const SYNCED_TABLES: readonly SyncedTable[] = [
   {
     name: 'focus_sessions',
     columns: [
-      id, workspaceId, { name: 'kind', type: 'text' }, { name: 'status', type: 'text' }, { name: 'target_seconds', type: 'integer' }, { name: 'actual_seconds', type: 'integer' },
+      id, workspaceId, { name: 'activity', type: 'text' }, { name: 'task_id', type: 'text' }, { name: 'kind', type: 'text' }, { name: 'status', type: 'text' }, { name: 'target_seconds', type: 'integer' }, { name: 'actual_seconds', type: 'integer' },
       { name: 'started_at', type: 'timestamptz' }, { name: 'ended_at', type: 'timestamptz' }, { name: 'last_heartbeat_at', type: 'timestamptz' }, createdAt,
       // An older Dayplan process can still write rows without `updated_at` during an upgrade.
       { ...updatedAt, local: 'COALESCE(updated_at, ended_at, last_heartbeat_at, created_at)' }, deletedAt,
@@ -59,7 +59,7 @@ export const SYNCED_TABLES: readonly SyncedTable[] = [
     name: 'goals',
     columns: [
       id, workspaceId, { name: 'period_type', type: 'text' }, { name: 'period_start', type: 'date' }, { name: 'title', type: 'text' }, { name: 'target_value', type: 'numeric' },
-      { name: 'unit', type: 'text' }, { name: 'priority', type: 'integer' }, { name: 'deadline', type: 'date' }, { name: 'status', type: 'text' }, { name: 'completed_at', type: 'timestamptz' },
+      { name: 'unit', type: 'text' }, { name: 'goal_type', type: 'text' }, { name: 'measure', type: 'text' }, { name: 'stages', type: 'text' }, { name: 'checklist', type: 'text' }, { name: 'deadline', type: 'date' }, { name: 'status', type: 'text' }, { name: 'completed_at', type: 'timestamptz' },
       { name: 'parent_goal_id', type: 'uuid', references: 'goals' }, { name: 'carried_from_goal_id', type: 'uuid', references: 'goals' }, { name: 'reviewed_at', type: 'timestamptz' },
       createdAt, updatedAt, deletedAt,
     ],
@@ -67,7 +67,7 @@ export const SYNCED_TABLES: readonly SyncedTable[] = [
   {
     name: 'goal_progress_entries',
     columns: [
-      id, { name: 'goal_id', type: 'uuid', references: 'goals' }, { name: 'amount', type: 'numeric' }, { name: 'note', type: 'text' }, { name: 'recorded_on', type: 'date' },
+      id, { name: 'goal_id', type: 'uuid', references: 'goals' }, { name: 'item_id', type: 'uuid' }, { name: 'amount', type: 'numeric' }, { name: 'note', type: 'text' }, { name: 'recorded_on', type: 'date' },
       createdAt, updatedAt, deletedAt,
     ],
   },

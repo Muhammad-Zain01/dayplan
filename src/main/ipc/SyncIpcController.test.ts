@@ -20,7 +20,7 @@ describe('sync channels', () => {
     scheduler = new SyncScheduler(fixture.sync, () => fixture.online)
     const router = new IpcRouter(harness.current.window)
     fixture.sync.subscribe((status) => router.send('sync:status', status))
-    new SyncIpcController(new SyncApplicationService(fixture.connection, fixture.sync, scheduler, fixture.differences)).register(router)
+    new SyncIpcController(new SyncApplicationService(fixture.connection, fixture.sync, scheduler, fixture.differences, fixture.goalSync)).register(router)
   })
   afterEach(() => { scheduler.stop(); fixture.sync.stop(); fixture.cleanUp() })
 
@@ -45,6 +45,8 @@ describe('sync channels', () => {
   it('validates payloads and the sender', async () => {
     await expect(harness.current.invoke('sync:save-connection', {})).rejects.toThrow('Paste your Supabase connection string.')
     await expect(harness.current.invoke('sync:save-connection', CONNECTION_STRING)).rejects.toThrow()
+    await expect(harness.current.invoke('sync:resolve-goal-conflict', { goalId: 'x', choice: 'local' })).rejects.toThrow('Choose a valid goal.')
+    await expect(harness.current.invoke('sync:resolve-goal-conflict', { goalId: '00000000-0000-4000-8000-000000000001', choice: 'both' })).rejects.toThrow('Choose which version to keep.')
     for (const channel of harness.current.handlers.keys()) await expect(harness.current.invoke(channel, undefined, {}), channel).rejects.toThrow('Unauthorized')
   })
 

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, ClipboardCheck, LoaderCircle } from 'lucide-react'
 import type { ReviewDraft, ReviewNextAction } from '../../../../shared/domain'
 import { periodLabel, type PeriodType } from '../../../../shared/period'
-import { PriorityIndicator } from '@/components/PrioritySelect'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader } from '@/components/ui/dialog'
 import { Notice } from '@/components/ui/field'
@@ -11,6 +10,7 @@ import { errorMessage } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { GoalProgressBar } from '@/modules/goals/GoalProgressBar'
 import { progressText } from '@/modules/goals/goalText'
+import { PrimaryMark } from '@/modules/goals/PrimaryMark'
 import type { ReviewablePeriod } from './ReviewProvider'
 
 const TITLES: Record<PeriodType, string> = { week: 'Weekly review', month: 'Monthly review', year: 'Yearly review' }
@@ -59,7 +59,8 @@ function ReviewStep({ period, step, stepCount, onSaved, onClose }: { period: Rev
 
   const goals = draft?.goals ?? []
   const completed = goals.filter(({ goal }) => answers[goal.id]?.done).length
-  const missingChoice = goals.filter(({ goal }) => !answers[goal.id]?.done && !answers[goal.id]?.nextAction)
+  // A primary goal can only be carried, so it never waits for a choice.
+  const missingChoice = goals.filter(({ goal }) => goal.type !== 'primary' && !answers[goal.id]?.done && !answers[goal.id]?.nextAction)
 
   function answer(goalId: string, change: Partial<Answer>): void {
     setAnswers((current) => ({ ...current, [goalId]: { done: false, nextAction: null, ...current[goalId], ...change } }))
@@ -79,7 +80,7 @@ function ReviewStep({ period, step, stepCount, onSaved, onClose }: { period: Rev
         periodStart: period.periodStart,
         items: goals.map(({ goal }) => {
           const { done, nextAction } = answers[goal.id]!
-          return { goalId: goal.id, outcome: done ? 'done' : 'not_done', nextAction: done ? null : nextAction }
+          return { goalId: goal.id, outcome: done ? 'done' : 'not_done', nextAction: done ? null : goal.type === 'primary' ? 'carry' : nextAction }
         }),
       })
       onSaved()
@@ -101,7 +102,7 @@ function ReviewStep({ period, step, stepCount, onSaved, onClose }: { period: Rev
       <ul ref={list} className="grid gap-2">
         {goals.map(({ goal }) => {
           const current = answers[goal.id] ?? { done: false, nextAction: null }
-          const needsChoice = submitted && !current.done && !current.nextAction
+          const needsChoice = submitted && goal.type !== 'primary' && !current.done && !current.nextAction
           return <li key={goal.id} data-review-goal={goal.id} className={cn('rounded-xl border p-3', needsChoice ? 'border-destructive' : 'border-border')}>
             <div className="flex items-start gap-3">
               <button
@@ -113,11 +114,13 @@ function ReviewStep({ period, step, stepCount, onSaved, onClose }: { period: Rev
                 className={cn('mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors', current.done ? 'border-primary bg-primary text-primary-foreground' : 'border-border-strong bg-card hover:border-primary')}
               >{current.done && <Check size={13} strokeWidth={3} aria-hidden="true" />}</button>
               <div className="min-w-0 flex-1">
-                <div className="flex items-start gap-2"><span className="min-w-0 flex-1 break-words text-[13px] font-medium">{goal.title}</span><PriorityIndicator priority={goal.priority} /></div>
+                <div className="flex items-center gap-1.5">{goal.type === 'primary' && <PrimaryMark />}<span className="min-w-0 flex-1 break-words text-[13px] font-medium">{goal.title}</span></div>
+                {goal.parentTitle && <p className="truncate text-[11px] text-muted-foreground">{goal.type === 'supporting' ? 'Supports' : 'Follows'} “{goal.parentTitle}”</p>}
                 <div className="mt-2 flex items-center gap-3"><GoalProgressBar goal={goal} className="flex-1" /><span className="shrink-0 text-xs tabular-nums text-muted-foreground">{progressText(goal)}</span></div>
               </div>
             </div>
-            {!current.done && <div className="mt-3 flex flex-wrap items-center gap-2 pl-8">
+            {!current.done && goal.type === 'primary' && <p className="mt-2 pl-8 text-[11px] text-muted-foreground">Primary goal, so it carries to next {period.periodType}.</p>}
+            {!current.done && goal.type !== 'primary' && <div className="mt-3 flex flex-wrap items-center gap-2 pl-8">
               <Segmented<ReviewNextAction | 'none'>
                 label={`What to do with ${goal.title}`}
                 size="sm"

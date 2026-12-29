@@ -30,8 +30,8 @@ describe('SyncScheduler', () => {
     expect(run).toHaveBeenCalledTimes(2)
   })
 
-  it('uploads a steady stream of edits every 30 seconds', async () => {
-    for (let second = 0; second < 35; second += 5) { scheduler.notifyLocalChange(); await pass(5) }
+  it('uploads edits after two seconds, even during a steady stream', async () => {
+    for (let second = 0; second < 3; second += 1) { scheduler.notifyLocalChange(); await pass(1) }
     expect(run).toHaveBeenCalledTimes(1)
   })
 

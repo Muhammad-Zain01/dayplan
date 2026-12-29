@@ -6,7 +6,8 @@ export type SyncBatch = ReadonlyMap<SyncedTableName, readonly SyncRow[]>
 
 export interface UploadCounts {
   uploaded: Partial<Record<SyncedTableName, number>>
-  conflicts: number
+  /** IDs of records that are newer in Supabase and were left alone. */
+  refused: Set<string>
 }
 
 export interface DeviceInfo {
@@ -37,14 +38,14 @@ export class RemoteStore {
   /** Uploads one batch in a single transaction: everything in it arrives, or nothing does. */
   async upload(batch: SyncBatch, deviceId: string): Promise<UploadCounts> {
     return this.client.transaction(async (transaction) => {
-      const counts: UploadCounts = { uploaded: {}, conflicts: 0 }
+      const counts: UploadCounts = { uploaded: {}, refused: new Set() }
       for (const [name, rows] of batch) {
         if (rows.length === 0) continue
         const table = syncedTable(name)
         const payload = JSON.stringify(rows)
         const written = await transaction.query<{ id: string }>(upsertSql(table), [payload, deviceId])
         counts.uploaded[name] = written.length
-        if (written.length < rows.length) counts.conflicts += await this.countNewer(transaction, table, payload)
+        if (written.length < rows.length) for (const id of await this.findNewer(transaction, table, payload)) counts.refused.add(id)
       }
       return counts
     })
@@ -57,10 +58,10 @@ export class RemoteStore {
     `, [device.id, device.platform, device.appVersion]))
   }
 
-  private async countNewer(transaction: SqlExecutor, table: SyncedTable, payload: string): Promise<number> {
-    const [row] = await transaction.query<{ count: number }>(`
-      SELECT COUNT(*)::integer AS count FROM ${recordset(table)}
+  private async findNewer(transaction: SqlExecutor, table: SyncedTable, payload: string): Promise<string[]> {
+    const rows = await transaction.query<{ id: string }>(`
+      SELECT stored.id FROM ${recordset(table)}
       JOIN dayplan.${table.name} stored ON stored.id = r.id WHERE stored.updated_at > r.updated_at`, [payload])
-    return row?.count ?? 0
+    return rows.map((row) => row.id)
   }
 }

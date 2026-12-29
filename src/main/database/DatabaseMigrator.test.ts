@@ -257,6 +257,7 @@ describe('DatabaseMigrator ordering and guards', () => {
 
     new DatabaseMigrator({ database } as never).migrate()
 
+    expect(database.prepare('SELECT COUNT(*) FROM focus_sessions WHERE activity IS NULL AND task_id IS NULL').pluck().get()).toBe(2)
     expect(database.prepare('SELECT id, status, actual_seconds, updated_at, deleted_at FROM focus_sessions ORDER BY id').all()).toEqual([
       { id: 'ended', status: 'completed', actual_seconds: 600, updated_at: '2026-02-04T10:30:00.000Z', deleted_at: null },
       { id: 'running', status: 'running', actual_seconds: 600, updated_at: '2026-02-05T10:10:00.000Z', deleted_at: null },

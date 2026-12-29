@@ -1,7 +1,7 @@
 import type { SyncOutcome } from './SyncService'
 
 const STARTUP_DELAY_MS = 10_000
-const CHANGE_DELAY_MS = 30_000
+const CHANGE_DELAY_MS = 2_000
 const POLL_INTERVAL_MS = 5 * 60_000
 const FIRST_RETRY_MS = 30_000
 const LONGEST_RETRY_MS = 15 * 60_000

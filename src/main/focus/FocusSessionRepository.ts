@@ -1,10 +1,11 @@
+import { toFocusInterval, type FocusIntervalRow } from './focusInterval'
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
-import type { FocusDashboardMetrics, FocusSessionKind, FocusSessionStatus } from '../../shared/domain'
+import type { ActivityInfo, FocusDashboardMetrics, FocusSessionKind, FocusSessionStatus } from '../../shared/domain'
 import { focusMetricsWindow, summarizeFocusMetrics, type FocusIntervalRecord } from '../../shared/focusAggregation'
 import { nextUpdatedAt } from '../database/timestamps'
 
-export interface FocusSessionRecord {
+export interface FocusSessionRecord extends ActivityInfo {
   id: string
   workspaceId: string
   kind: FocusSessionKind
@@ -24,6 +25,8 @@ export interface FocusSessionRecovery {
 }
 
 interface FocusSessionRow {
+  activity: string | null
+  task_id: string | null
   id: string
   workspace_id: string
   kind: FocusSessionKind
@@ -37,27 +40,18 @@ interface FocusSessionRow {
   active_interval_started_at: string | null
 }
 
-interface FocusIntervalRow {
-  id: string
-  session_id: string
-  kind: FocusSessionKind
-  status: FocusSessionStatus
-  started_at: string
-  ended_at: string | null
-}
-
 export class FocusSessionRepository {
   constructor(private readonly database: Database.Database) {}
 
-  createSession(workspaceId: string, kind: FocusSessionKind, targetSeconds: number, startedAt: Date): FocusSessionRecord {
+  createSession(workspaceId: string, kind: FocusSessionKind, targetSeconds: number, startedAt: Date, activity = '', taskId?: string): FocusSessionRecord {
     if (!Number.isInteger(targetSeconds) || targetSeconds <= 0) throw new Error('Timer duration must be a positive number of seconds.')
     const id = randomUUID()
     const timestamp = startedAt.toISOString()
     const insert = this.database.transaction(() => {
       this.database.prepare(`
-        INSERT INTO focus_sessions (id, workspace_id, kind, status, target_seconds, actual_seconds, started_at, last_heartbeat_at, created_at, updated_at)
-        VALUES (?, ?, ?, 'running', ?, 0, ?, ?, ?, ?)
-      `).run(id, workspaceId, kind, targetSeconds, timestamp, timestamp, timestamp, timestamp)
+        INSERT INTO focus_sessions (id, workspace_id, kind, status, target_seconds, actual_seconds, started_at, last_heartbeat_at, created_at, updated_at, activity, task_id)
+        VALUES (?, ?, ?, 'running', ?, 0, ?, ?, ?, ?, ?, ?)
+      `).run(id, workspaceId, kind, targetSeconds, timestamp, timestamp, timestamp, timestamp, activity || null, taskId ?? null)
       this.database.prepare(`
         INSERT INTO focus_intervals (id, session_id, started_at, updated_at)
         VALUES (?, ?, ?, ?)
@@ -69,9 +63,31 @@ export class FocusSessionRepository {
     return session
   }
 
+  recentActivities(workspaceId: string): string[] {
+    return this.database.prepare<[string], { activity: string }>(`
+      SELECT activity FROM focus_sessions WHERE workspace_id = ? AND kind = 'focus'
+      AND deleted_at IS NULL AND activity IS NOT NULL GROUP BY activity ORDER BY MAX(created_at) DESC LIMIT 200
+    `).all(workspaceId).map(row => row.activity)
+  }
+
+  editActivity(workspaceId: string, sessionId: string, activity: string, allMatching: boolean, now: Date): void {
+    this.database.transaction(() => {
+      const session = this.getSession(sessionId)
+      if (!session || session.workspaceId !== workspaceId || session.kind !== 'focus') throw new Error('Focus session unavailable.')
+      if (allMatching && (!session.activity || !activity)) throw new Error('Choose a named activity to rename.')
+      const rows = allMatching
+        ? this.database.prepare<[string, string], { id: string; updatedAt: string }>(
+          "SELECT id, updated_at AS updatedAt FROM focus_sessions WHERE workspace_id = ? AND activity = ? AND kind = 'focus' AND deleted_at IS NULL"
+        ).all(workspaceId, session.activity ?? '')
+        : [session]
+      const update = this.database.prepare('UPDATE focus_sessions SET activity = ?, updated_at = ? WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL')
+      for (const row of rows) update.run(activity || null, nextUpdatedAt(row.updatedAt, now), row.id, workspaceId)
+    }).immediate()
+  }
+
   getActiveSession(): FocusSessionRecord | null {
     const row = this.database.prepare(`
-      SELECT s.id, s.workspace_id, s.kind, s.status, s.target_seconds, s.actual_seconds, s.started_at, s.ended_at,
+      SELECT s.id, s.activity, s.task_id, s.workspace_id, s.kind, s.status, s.target_seconds, s.actual_seconds, s.started_at, s.ended_at,
         s.last_heartbeat_at, s.updated_at,
         (SELECT i.started_at FROM focus_intervals i WHERE i.session_id = s.id AND i.ended_at IS NULL LIMIT 1) AS active_interval_started_at
       FROM focus_sessions s WHERE s.status IN ('running', 'paused') AND s.deleted_at IS NULL LIMIT 1
@@ -81,7 +97,7 @@ export class FocusSessionRepository {
 
   getLatestSession(workspaceId?: string): FocusSessionRecord | null {
     const row = this.database.prepare(`
-      SELECT s.id, s.workspace_id, s.kind, s.status, s.target_seconds, s.actual_seconds, s.started_at, s.ended_at,
+      SELECT s.id, s.activity, s.task_id, s.workspace_id, s.kind, s.status, s.target_seconds, s.actual_seconds, s.started_at, s.ended_at,
         s.last_heartbeat_at, s.updated_at, NULL AS active_interval_started_at
       FROM focus_sessions s WHERE s.deleted_at IS NULL ${workspaceId ? 'AND s.workspace_id = ?' : ''} ORDER BY s.created_at DESC LIMIT 1
     `).get(...(workspaceId ? [workspaceId] : [])) as FocusSessionRow | undefined
@@ -208,12 +224,13 @@ export class FocusSessionRepository {
   /** Intervals overlapping the range, with breaks included and deleted sessions left out. */
   listIntervals(workspaceId: string, rangeStart: Date, rangeEnd: Date): FocusIntervalRecord[] {
     const rows = this.database.prepare(`
-      SELECT i.id, i.session_id, s.kind, s.status, i.started_at, i.ended_at
+      SELECT i.id, i.session_id, s.activity, s.task_id, s.kind, s.status, s.actual_seconds, s.target_seconds, s.started_at AS session_start, s.ended_at AS session_end, i.started_at, i.ended_at,
+        CASE WHEN s.status = 'running' THEN (SELECT started_at FROM focus_intervals WHERE session_id = s.id AND ended_at IS NULL LIMIT 1) END AS open_start
       FROM focus_intervals i JOIN focus_sessions s ON s.id = i.session_id
       WHERE s.workspace_id = ? AND s.deleted_at IS NULL AND i.started_at < ? AND (i.ended_at IS NULL OR i.ended_at > ?)
       ORDER BY i.started_at
     `).all(workspaceId, rangeEnd.toISOString(), rangeStart.toISOString()) as FocusIntervalRow[]
-    return rows.map((row) => ({ id: row.id, sessionId: row.session_id, kind: row.kind, sessionStatus: row.status, startedAt: row.started_at, endedAt: row.ended_at }))
+    return rows.map(toFocusInterval)
   }
 
   countCompletedFocusSessions(workspaceId: string, rangeStart: Date, rangeEnd: Date): number {
@@ -265,10 +282,10 @@ export class FocusSessionRepository {
 
   private getSession(sessionId: string): FocusSessionRecord | null {
     const row = this.database.prepare(`
-      SELECT s.id, s.workspace_id, s.kind, s.status, s.target_seconds, s.actual_seconds, s.started_at, s.ended_at,
+      SELECT s.id, s.activity, s.task_id, s.workspace_id, s.kind, s.status, s.target_seconds, s.actual_seconds, s.started_at, s.ended_at,
         s.last_heartbeat_at, s.updated_at,
         (SELECT i.started_at FROM focus_intervals i WHERE i.session_id = s.id AND i.ended_at IS NULL LIMIT 1) AS active_interval_started_at
-      FROM focus_sessions s WHERE s.id = ?
+      FROM focus_sessions s WHERE s.id = ? AND s.deleted_at IS NULL
     `).get(sessionId) as FocusSessionRow | undefined
     return row ? this.toSession(row) : null
   }
@@ -276,6 +293,8 @@ export class FocusSessionRepository {
   private toSession(row: FocusSessionRow): FocusSessionRecord {
     return {
       id: row.id,
+      ...(row.activity && { activity: row.activity }),
+      ...(row.task_id && { taskId: row.task_id }),
       workspaceId: row.workspace_id,
       kind: row.kind,
       status: row.status,

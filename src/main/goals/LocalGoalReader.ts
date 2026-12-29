@@ -18,6 +18,10 @@ export class LocalGoalReader implements GoalReader {
     return this.goals.listByDeadline(workspaceId, from, to)
   }
 
+  listLinked(workspaceId: string, parentIds: readonly string[]): GoalRecord[] {
+    return this.goals.listLinked(workspaceId, parentIds)
+  }
+
   listProgress(workspaceId: string, goalId: string): GoalProgressEntry[] {
     return this.goals.get(workspaceId, goalId) ? this.progress.listByGoal(goalId) : []
   }

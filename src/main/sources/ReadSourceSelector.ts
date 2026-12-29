@@ -15,6 +15,7 @@ export interface FocusIntervalReader {
 export interface GoalReader {
   listByPeriod(workspaceId: string, periodType: PeriodType, periodStart: string): MaybePromise<GoalRecord[]>
   listByDeadline(workspaceId: string, from: string, to: string): MaybePromise<GoalRecord[]>
+  listLinked(workspaceId: string, parentIds: readonly string[]): MaybePromise<GoalRecord[]>
   listProgress(workspaceId: string, goalId: string): MaybePromise<GoalProgressEntry[]>
 }
 

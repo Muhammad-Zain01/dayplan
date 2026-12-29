@@ -1,4 +1,7 @@
-import type { DashboardMetrics, FocusDashboardMetrics } from '../../../../shared/domain'
+import { useState } from 'react'
+import { DayHistory,precise } from '@/modules/focus/ActivityHistory'
+import { todayKey } from '@/lib/format'
+import type { ReadSource, DashboardMetrics, FocusDashboardMetrics } from '../../../../shared/domain'
 import { formatDateKey, formatDuration, formatHour } from '@/lib/format'
 import type { SeriesSummary } from '@/lib/seriesSummary'
 import { ColumnChart } from '../charts/ColumnChart'
@@ -37,24 +40,29 @@ export function DailyCompletionChart({ summary, days, height }: { summary: Serie
   </>
 }
 
-export function DailyFocusChart({ summary, days, height }: { summary: SeriesSummary; days: number; height?: number }) {
+export function DailyFocusChart({ source='local',summary, days, height }: { source?:ReadSource; summary: SeriesSummary; days: number; height?: number }) {
+  const [date,setDate]=useState('')
   const maximum = niceMinuteMaximum(Math.max(60, ...summary.entries.map((entry) => entry.value)), 2)
   return <>
     <ColumnChart
       data={summary.entries.map((entry) => ({ key: entry.date, axisLabel: axisLabel(entry.date, days), title: longDate(entry.date), value: entry.value }))}
       color="var(--chart-focus)"
       label={`Focus time per day over the last ${days} days. ${formatDuration(summary.total)} total.`}
-      formatValue={formatDuration}
+      formatValue={precise}
+      formatTick={formatDuration}
+      onSelect={setDate}
       maximum={maximum}
       average={summary.average}
       emptyMessage="No focus sessions in this range"
       {...(height ? { height } : {})}
     />
+    {date && <DayHistory date={date} source={source} close={()=>setDate('')}/>}
     <DataTable rows={summary.entries.map((entry) => ({ key: entry.date, label: longDate(entry.date), value: formatDuration(entry.value) }))} />
   </>
 }
 
-export function HourlyFocusChart({ metrics, height = 180 }: { metrics: FocusDashboardMetrics | null; height?: number }) {
+export function HourlyFocusChart({ source='local',metrics, height = 180 }: { source?:ReadSource; metrics: FocusDashboardMetrics | null; height?: number }) {
+  const [hour,setHour]=useState<number|null>(null)
   const buckets = metrics?.hourlyFocusTime.length === 24 ? metrics.hourlyFocusTime : Array.from({ length: 24 }, (_, hour) => ({ hour, seconds: 0 }))
   const peak = buckets.reduce((highest, bucket) => bucket.seconds > highest.seconds ? bucket : highest, buckets[0] ?? { hour: 0, seconds: 0 })
   return <>
@@ -62,15 +70,18 @@ export function HourlyFocusChart({ metrics, height = 180 }: { metrics: FocusDash
       data={buckets.map((bucket) => ({ key: String(bucket.hour), axisLabel: formatHour(bucket.hour), title: `${formatHour(bucket.hour)}–${formatHour((bucket.hour + 1) % 24)}`, value: bucket.seconds }))}
       color="var(--chart-focus)"
       label="Focus time by hour today"
-      formatValue={formatDuration}
+      formatValue={precise}
       formatTick={(value) => `${Math.round(value / 60)}m`}
-      maximum={60 * 60}
+      maximum={Math.max(60 * 60,peak.seconds)}
       {...(peak.seconds > 0 ? { highlightKey: String(peak.hour) } : {})}
-      labelEvery={3}
+      currentKey={String(new Date().getHours())}
+      onSelect={key=>setHour(Number(key))}
+      labelEvery={6}
       height={height}
       emptyMessage="No focus recorded today"
     />
-    <DataTable summary="Show hours" rows={buckets.filter((bucket) => bucket.seconds > 0).map((bucket) => ({ key: String(bucket.hour), label: formatHour(bucket.hour), value: formatDuration(bucket.seconds) }))} />
+    {hour!==null && <DayHistory date={todayKey()} source={source} hour={hour} close={()=>setHour(null)}/>}
+    <DataTable summary="Show hours"  rows={buckets.filter((bucket) => bucket.seconds > 0).map((bucket) => ({ key: String(bucket.hour), label: formatHour(bucket.hour), value: formatDuration(bucket.seconds) }))} />
   </>
 }
 

@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto'
+import { vi } from 'vitest'
 import { SettingsRepository } from '../settings/SettingsRepository'
+import { GoalSyncRepository } from '../sync/goals/GoalSyncRepository'
+import { GoalSyncService } from '../sync/goals/GoalSyncService'
 import { SupabaseConnectionService } from '../sync/SupabaseConnectionService'
 import { SyncDifferenceService } from '../sync/SyncDifferenceService'
 import { SyncOutboxRepository } from '../sync/SyncOutboxRepository'
@@ -24,6 +27,9 @@ export class SyncFixture extends GoalFixture {
   readonly outbox = new SyncOutboxRepository(this.database)
   readonly state = new SyncStateRepository(this.database)
   readonly schema = new RemoteSchemaMigrator()
+  readonly onSynced = vi.fn()
+  readonly goalSyncRows = new GoalSyncRepository(this.database)
+  readonly goalSync = new GoalSyncService(this.goalSyncRows, this.goals, this.progress, this.outbox, this.onSynced, () => this.now)
   readonly connection: SupabaseConnectionService
   readonly sync: SyncService
   readonly differences: SyncDifferenceService
@@ -31,10 +37,10 @@ export class SyncFixture extends GoalFixture {
   constructor(client: SqlClient, batchSize = 500) {
     super()
     this.connection = new SupabaseConnectionService(this.settings, this.state, this.schema, () => client)
-    this.sync = new SyncService(this.database, this.connection, this.schema, this.outbox, this.state, {
+    this.sync = new SyncService(this.database, this.connection, this.schema, this.outbox, this.state, this.goalSync, {
       device: { platform: 'test', appVersion: '0.0.0' }, isOnline: () => this.online, batchSize,
     })
-    this.differences = new SyncDifferenceService(this.database, this.connection, this.schema, this.outbox, this.state, 3)
+    this.differences = new SyncDifferenceService(this.database, this.connection, this.schema, this.outbox, this.state, this.goalSyncRows, 3)
   }
 
   connect(): this {
@@ -44,7 +50,7 @@ export class SyncFixture extends GoalFixture {
 
   addSession(start: string, minutes: number, workspaceId = WORKSPACE_ID): string {
     const startedAt = new Date(start)
-    const session = this.sessions.createSession(workspaceId, 'focus', minutes * 60, startedAt)
+    const session = this.sessions.createSession(workspaceId, 'focus', minutes * 60, startedAt, 'Planning', 'task_123')
     const pausedAt = new Date(startedAt.getTime() + minutes * 20_000)
     this.sessions.pauseSession(session.id, pausedAt)
     this.sessions.resumeSession(session.id, new Date(pausedAt.getTime() + 60_000))

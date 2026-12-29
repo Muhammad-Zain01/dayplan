@@ -1,13 +1,18 @@
+import { toFocusInterval } from '../../focus/focusInterval'
+import { Activity, TaskLink } from '../../../shared/activitySchemas'
 import * as z from 'zod/v4'
 import type { GoalProgressEntry, PeriodReview, TaskTemplate } from '../../../shared/domain'
 import type { FocusIntervalRecord } from '../../../shared/focusAggregation'
-import { PeriodTypeSchema } from '../../../shared/goalSchemas'
+import { GOAL_MEASURES, GOAL_TYPES } from '../../../shared/goalKinds'
+import { parseChecklist, parseStages, PeriodTypeSchema } from '../../../shared/goalSchemas'
 import { isDateKey, type PeriodType } from '../../../shared/period'
 import type { ReviewHistoryFilter } from '../../../shared/reviewSchemas'
 import { TaskTemplateTasksSchema } from '../../../shared/taskTemplateSchemas'
 import type { GoalRecord } from '../../goals/GoalRepository'
+import { goalValue, progressValueSql, tickedItemsSql } from '../../goals/progressValueSql'
 import type { DataReaders, FocusIntervalReader, GoalReader, ReviewReader, TemplateReader } from '../../sources/ReadSourceSelector'
 import { RemoteError } from './RemoteError'
+import { instant } from './remoteSql'
 import type { SqlClient, SqlExecutor, SqlRow } from './SqlClient'
 
 const READ_TIMEOUT_MS = 10_000
@@ -18,27 +23,26 @@ const DateKey = z.string().refine(isDateKey)
 const WholeNumber = z.number().int().min(0)
 
 const IntervalRow = z.object({
-  id: Id, session_id: Id, kind: z.enum(['focus', 'break']), status: z.enum(['running', 'paused', 'completed', 'ended_early']), started_at: Instant, ended_at: Instant.nullable(),
+  session_start: Instant, session_end: Instant.nullable(), actual_seconds: WholeNumber, target_seconds: WholeNumber,
+  id: Id, session_id: Id, activity: Activity.nullable(), task_id: TaskLink.nullable(), kind: z.enum(['focus', 'break']), status: z.enum(['running', 'paused', 'completed', 'ended_early']), started_at: Instant, ended_at: Instant.nullable(),
 })
 const GoalRow = z.object({
   id: Id, workspace_id: Id, period_type: PeriodTypeSchema, period_start: DateKey, title: z.string().min(1).max(120), target_value: z.number().positive(), unit: z.string().min(1).max(24),
-  priority: z.number().int().min(1).max(4), deadline: DateKey, status: z.enum(['active', 'completed', 'missed', 'dropped', 'carried']), completed_at: Instant.nullable(),
+  goal_type: z.enum(GOAL_TYPES), measure: z.enum(GOAL_MEASURES), stages: z.string().nullable(), checklist: z.string().nullable(), deadline: DateKey, status: z.enum(['active', 'completed', 'missed', 'dropped', 'carried']), completed_at: Instant.nullable(),
   parent_goal_id: Id.nullable(), carried_from_goal_id: Id.nullable(), reviewed_at: Instant.nullable(), created_at: Instant, updated_at: Instant,
-  progress_value: z.number().min(0), parent_title: z.string().nullable(),
+  progress_value: z.number().min(0), ticked_items: z.string().nullable(), parent_title: z.string().nullable(),
 })
-const ProgressRow = z.object({ id: Id, goal_id: Id, amount: z.number().positive(), note: z.string().nullable(), recorded_on: DateKey, created_at: Instant })
+const ProgressRow = z.object({ id: Id, goal_id: Id, item_id: Id.nullable(), amount: z.number().positive(), note: z.string().nullable(), recorded_on: DateKey, created_at: Instant })
 const ReviewRow = z.object({
   id: Id, period_type: PeriodTypeSchema, period_start: DateKey, period_end: DateKey, goals_total: WholeNumber, goals_completed: WholeNumber, completed_at: Instant,
 })
 const TemplateRow = z.object({ id: Id, name: z.string().min(1).max(80), tasks: TaskTemplateTasksSchema, created_at: Instant, updated_at: Instant })
 
-/** Same text form the app stores locally. */
-const instant = (column: string, name = column.split('.').at(-1)): string => `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS ${name}`
-
 const SELECT_GOALS = `
-  SELECT g.id, g.workspace_id, g.period_type, g.period_start::text, g.title, g.target_value::float8, g.unit, g.priority, g.deadline::text, g.status,
+  SELECT g.id, g.workspace_id, g.period_type, g.period_start::text, g.title, g.target_value::float8, g.unit, g.goal_type, g.measure, g.stages, g.checklist, g.deadline::text, g.status,
     ${instant('g.completed_at')}, g.parent_goal_id, g.carried_from_goal_id, ${instant('g.reviewed_at')}, ${instant('g.created_at')}, ${instant('g.updated_at')},
-    COALESCE((SELECT SUM(p.amount) FROM dayplan.goal_progress_entries p WHERE p.goal_id = g.id AND p.deleted_at IS NULL), 0)::float8 AS progress_value,
+    (${progressValueSql('dayplan.goal_progress_entries', 'g')})::float8 AS progress_value,
+    ${tickedItemsSql('dayplan.goal_progress_entries', 'g')} AS ticked_items,
     (SELECT parent.title FROM dayplan.goals parent WHERE parent.id = g.parent_goal_id AND parent.deleted_at IS NULL) AS parent_title
   FROM dayplan.goals g WHERE g.workspace_id = $1 AND g.deleted_at IS NULL`
 
@@ -76,12 +80,12 @@ class RemoteFocusIntervalReader implements FocusIntervalReader {
 
   async listIntervals(workspaceId: string, rangeStart: Date, rangeEnd: Date): Promise<FocusIntervalRecord[]> {
     const rows = await this.reader.rows(IntervalRow, workspaceId, `
-      SELECT i.id, i.session_id, s.kind, s.status, ${instant('i.started_at')}, ${instant('i.ended_at')}
+      SELECT i.id, i.session_id, s.activity, s.task_id, s.kind, s.status, s.actual_seconds, s.target_seconds, ${instant('s.started_at', 'session_start')}, ${instant('s.ended_at', 'session_end')}, ${instant('i.started_at')}, ${instant('i.ended_at')}
       FROM dayplan.focus_intervals i JOIN dayplan.focus_sessions s ON s.id = i.session_id
       WHERE s.workspace_id = $1 AND s.deleted_at IS NULL AND i.deleted_at IS NULL AND i.started_at < $2::timestamptz AND (i.ended_at IS NULL OR i.ended_at > $3::timestamptz)
       ORDER BY i.started_at
     `, [rangeEnd.toISOString(), rangeStart.toISOString()])
-    return rows.map((row) => ({ id: row.id, sessionId: row.session_id, kind: row.kind, sessionStatus: row.status, startedAt: row.started_at, endedAt: row.ended_at }))
+    return rows.map(toFocusInterval)
   }
 
   async countCompletedFocusSessions(workspaceId: string, rangeStart: Date, rangeEnd: Date): Promise<number> {
@@ -104,19 +108,26 @@ class RemoteGoalReader implements GoalReader {
     return this.goals(workspaceId, `${SELECT_GOALS} AND g.deadline >= $2::date AND g.deadline < $3::date`, [from, to])
   }
 
+  async listLinked(workspaceId: string, parentIds: readonly string[]): Promise<GoalRecord[]> {
+    if (parentIds.length === 0) return []
+    return this.goals(workspaceId, `${SELECT_GOALS} AND g.status <> 'carried' AND g.parent_goal_id = ANY($2::uuid[])`, [parentIds])
+  }
+
   async listProgress(workspaceId: string, goalId: string): Promise<GoalProgressEntry[]> {
     const rows = await this.reader.rows(ProgressRow, workspaceId, `
-      SELECT p.id, p.goal_id, p.amount::float8, p.note, p.recorded_on::text, ${instant('p.created_at')}
+      SELECT p.id, p.goal_id, p.item_id, p.amount::float8, p.note, p.recorded_on::text, ${instant('p.created_at')}
       FROM dayplan.goal_progress_entries p JOIN dayplan.goals g ON g.id = p.goal_id
       WHERE g.workspace_id = $1 AND g.deleted_at IS NULL AND p.goal_id = $2 AND p.deleted_at IS NULL
       ORDER BY p.recorded_on DESC, p.created_at DESC, p.id
     `, [goalId])
-    return rows.map((row) => ({ id: row.id, goalId: row.goal_id, amount: row.amount, note: row.note, recordedOn: row.recorded_on, createdAt: row.created_at }))
+    return rows.map((row) => ({ id: row.id, goalId: row.goal_id, itemId: row.item_id, amount: row.amount, note: row.note, recordedOn: row.recorded_on, createdAt: row.created_at }))
   }
 
   private async goals(workspaceId: string, sql: string, params: readonly unknown[]): Promise<GoalRecord[]> {
     const rows = await this.reader.rows(GoalRow, workspaceId, sql, params)
-    return rows.map((row) => ({
+    return rows.map((row) => {
+      const checklist = parseChecklist(row.checklist)
+      return {
       goal: {
         id: row.id,
         workspaceId: row.workspace_id,
@@ -125,7 +136,10 @@ class RemoteGoalReader implements GoalReader {
         title: row.title,
         targetValue: row.target_value,
         unit: row.unit,
-        priority: row.priority,
+        type: row.goal_type,
+        measure: row.measure,
+        stages: parseStages(row.stages),
+        checklist,
         deadline: row.deadline,
         status: row.status,
         completedAt: row.completed_at,
@@ -135,9 +149,10 @@ class RemoteGoalReader implements GoalReader {
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       },
-      progressValue: row.progress_value,
+      ...goalValue(checklist, row.progress_value, row.ticked_items),
       parentTitle: row.parent_title,
-    }))
+      }
+    })
   }
 }
 

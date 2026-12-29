@@ -1,4 +1,4 @@
-import type { AppearanceMode, CompleteReviewInput, CurrentGoals, DashboardMetrics, DueReview, FocusCalendarRange, FocusDashboardMetrics, FocusTimerPreferences, FocusTimerSnapshot, GoalDraft, GoalProgressEntry, GoalWithProgress, McpHttpStatus, OwnerProfile, PeriodReview, ProgressEntryDraft, ReadSource, ReviewDraft, ReviewHistory, SupabaseConnectionStatus, SyncDifferenceReport, SyncStatus, TaskDraft, TaskPatch, TaskTemplate, TaskTemplateDraft, TaskTemplateRunResult, TodoistLabel, TodoistProject, TodoistTask, WorkspaceSetupStatus, WorkspaceSummary } from '../shared/domain'
+import type { AppearanceMode, CompleteReviewInput, CurrentGoals, DailyActivity, DailyActivitySpan, DashboardMetrics, DueReview, FocusCalendarRange, FocusDashboardMetrics, FocusTimerPreferences, FocusTimerSnapshot, GoalConflict, GoalConflictChoice, GoalDraft, GoalProgressEntry, GoalWithProgress, McpHttpStatus, OwnerProfile, PeriodReview, ProgressEntryDraft, ReadSource, ReviewDraft, ReviewHistory, SupabaseConnectionStatus, SyncDifferenceReport, SyncStatus, TaskDraft, TaskPatch, TaskTemplate, TaskTemplateDraft, TaskTemplateRunResult, TodoistLabel, TodoistProject, TodoistTask, WorkspaceSetupStatus, WorkspaceSummary } from '../shared/domain'
 import type { PeriodType } from '../shared/period'
 import type { ReviewHistoryFilter } from '../shared/reviewSchemas'
 
@@ -22,8 +22,11 @@ declare global {
       deleteTaskTemplate(templateId: string): Promise<void>
       runTaskTemplate(templateId: string, dueDate: string): Promise<TaskTemplateRunResult>
       getDashboardMetrics(): Promise<DashboardMetrics>
+      getDailyActivity(span: DailyActivitySpan): Promise<DailyActivity>
       getFocusTimerState(): Promise<FocusTimerSnapshot>
-      startFocusTimer(minutes: number): Promise<FocusTimerSnapshot>
+      recentActivities(): Promise<string[]>
+      editActivity(sessionId: string, activity: string, allMatching?: boolean): Promise<FocusTimerSnapshot>
+      startFocusTimer(minutes: number, activity?: string, taskId?: string): Promise<FocusTimerSnapshot>
       startBreakTimer(minutes: number): Promise<FocusTimerSnapshot>
       pauseFocusTimer(): Promise<FocusTimerSnapshot>
       resumeFocusTimer(): Promise<FocusTimerSnapshot>
@@ -33,6 +36,7 @@ declare global {
       setFocusTimerPreferences(preferences: FocusTimerPreferences): Promise<FocusTimerPreferences>
       getFocusDashboardMetrics(days: 7 | 30 | 90, source?: ReadSource): Promise<FocusDashboardMetrics>
       getFocusCalendar(from: string, to: string, source?: ReadSource): Promise<FocusCalendarRange>
+      getActivityRange(from: string, to: string, source?: ReadSource): Promise<FocusCalendarRange>
       listCurrentGoals(source?: ReadSource): Promise<CurrentGoals>
       listPeriodGoals(periodType: PeriodType, periodStart: string, source?: ReadSource): Promise<GoalWithProgress[]>
       listGoalDeadlines(from: string, to: string, source?: ReadSource): Promise<GoalWithProgress[]>
@@ -41,6 +45,7 @@ declare global {
       updateGoal(goalId: string, draft: GoalDraft): Promise<GoalWithProgress>
       deleteGoal(goalId: string): Promise<void>
       addGoalProgress(goalId: string, entry: ProgressEntryDraft): Promise<GoalWithProgress>
+      setGoalChecklistItem(goalId: string, itemId: string, done: boolean): Promise<GoalWithProgress>
       removeGoalProgress(goalId: string, entryId: string): Promise<GoalWithProgress>
       listDueReviews(): Promise<DueReview[]>
       getReviewDraft(periodType: PeriodType, periodStart: string): Promise<ReviewDraft>
@@ -56,8 +61,11 @@ declare global {
       confirmProjectUpload(): Promise<SyncStatus>
       checkSyncDifferences(): Promise<SyncDifferenceReport>
       repairSyncDifferences(): Promise<SyncDifferenceReport>
+      listGoalConflicts(): Promise<GoalConflict[]>
+      resolveGoalConflict(goalId: string, choice: GoalConflictChoice): Promise<SyncStatus>
       onSyncStatus(listener: (status: SyncStatus) => void): () => void
       onDataChanged(listener: () => void): () => void
+      onTrayFocus(listener: (minutes:number)=>void):()=>void
       onFocusTimerState(listener: (snapshot: FocusTimerSnapshot) => void): () => void
       getAppearance(): Promise<AppearanceMode>
       setAppearance(mode: AppearanceMode): Promise<void>

@@ -30,19 +30,20 @@ The current tool catalog contains twenty-six tools: one workspace-discovery tool
 | `todoist_complete_task` | Complete one active task by exact `task_id` in required `workspace_id`. | Executes immediately. |
 | `todoist_reopen_task` | Reopen one completed task by exact `task_id` in required `workspace_id`. | Executes immediately. |
 | `todoist_delete_task` | Permanently delete one task by exact `task_id` in required `workspace_id`; returns the deleted ID and notes that Todoist also deletes its subtasks. | Dayplan confirmation required. |
-| `focus_timer_get_state` | Read focus/break timer state and remaining seconds for required `workspace_id`. A timer in another workspace is not included. | Read-only. |
-| `focus_get_daily_stats` | Read local focus totals in required `workspace_id` for optional `days` (7 or 30; defaults to 7), including 24 current-local-day hourly buckets. Breaks are excluded. | Read-only. |
-| `focus_timer_start_focus` | Start a focus timer in required `workspace_id` with `duration_minutes` (1–240). | Executes immediately. |
+| `focus_timer_get_state` | Read focus/break timer state, optional activity and taskId, and remaining seconds for required `workspace_id`. A timer in another workspace is not included. | Read-only. |
+| `focus_get_daily_stats` | Read local focus totals in required `workspace_id` for optional `days` (7, 30 or 90, default 7), including 24 current-local-day hourly buckets and `activities` with seconds and distinct session counts. A null activity means unlabeled. Breaks are excluded. | Read-only. |
+| `focus_timer_start_focus` | Start a focus timer in required `workspace_id` with `duration_minutes` (1–240), optional `activity` (single line, up to 200 characters) and optional `task_id` (Todoist reference). A linked start leaves the remote task unchanged. | Executes immediately. |
 | `focus_timer_start_break` | Start a break timer in required `workspace_id` with `duration_minutes` (1–120). | Executes immediately. |
 | `focus_timer_pause` | Pause the active focus or break timer owned by required `workspace_id`. | Executes immediately. |
 | `focus_timer_resume` | Resume a paused timer owned by required `workspace_id`. | Executes immediately. |
 | `focus_timer_set_remaining` | Change remaining minutes of a timer in required `workspace_id`. Focus timers allow 1–240; breaks allow 1–120. | Executes immediately. |
 | `focus_timer_end` | End the active timer early in required `workspace_id` and save its actual active time. | Executes immediately. |
-| `focus_calendar_list` | List focus and break blocks and focus totals per local day in required `workspace_id`, from `from_date` to `to_date` (`YYYY-MM-DD`, both included, up to 43 days). | Read-only. |
+| `focus_calendar_list` | List focus and break blocks with optional activity, taskId, session timing and focus totals per local day in required `workspace_id`, from `from_date` to `to_date` (`YYYY-MM-DD`, both included, up to 43 days). | Read-only. |
 | `goals_list` | List goals with progress in required `workspace_id`. Without a period it returns this week, month, and year; with `period_type` (`week`, `month`, `year`) it returns that period, and `period_date` picks another one by any date inside it. | Read-only. |
-| `goal_create` | Create a goal in required `workspace_id` with `period_type`, `title`, `target_value`, and `unit`; optional `period_date` (any date inside the period), `priority` (Todoist 1–4), `deadline`, and `parent_goal_id`. | Executes immediately. |
-| `goal_update` | Change a goal by `goal_id` in required `workspace_id`. Omitted fields stay as they are; `parent_goal_id: null` removes the parent. Reviewed goals can't be changed. | Executes immediately. |
-| `goal_add_progress` | Add a progress entry to `goal_id` in required `workspace_id` with `amount`; optional `note` and `recorded_on` (defaults to today, inside the goal's period). The goal completes itself at its target. | Executes immediately. |
+| `goal_create` | Create a goal in required `workspace_id` with `period_type` and `title`; optional `period_date` (any date inside the period), `type` (`primary`, `secondary`, `supporting`; defaults to `secondary`), `measure` (`number`, `percentage`, `stages`, `checklist`; defaults to `stages` with `stages`, `checklist` with `checklist`, otherwise `number`), `target_value` and `unit` (required for `number`), `stages` (2–20 ordered `{ name, date? }`, for `stages`), `checklist` (1–30 `{ name, weight? }`, for `checklist`; weights are percentages that add up to 100, and items without one split the rest), `deadline`, and `parent_goal_id` (the goal it follows, from a longer period: week → month or year, month → year; required for `supporting`, which may also use the same period). | Executes immediately. |
+| `goal_update` | Change a goal by `goal_id` in required `workspace_id`. Omitted fields stay as they are; `parent_goal_id: null` stops the goal following another and makes a supporting goal secondary. A new `checklist` replaces the list; items that keep their name stay ticked. The measure can't change once a goal has progress. Reviewed goals can't be changed. | Executes immediately. |
+| `goal_add_progress` | Add a progress entry to `goal_id` in required `workspace_id` with `amount` (added for `number`; the current value for `percentage`) or `stage` (the name of the stage reached); optional `note` and `recorded_on` (defaults to today; inside the goal's period once it has started). The goal completes itself at its target. | Executes immediately. |
+| `goal_check_item` | Tick or untick one item of a checklist goal by `goal_id` and `item` (its name) in required `workspace_id`; `done` defaults to `true`. The goal completes itself when every item is ticked. | Executes immediately. |
 | `goal_delete` | Delete a goal and its progress entries by `goal_id` in required `workspace_id`. Reviewed goals can't be deleted. | Executes immediately. |
 | `reviews_list_due` | List ended periods in required `workspace_id` that have goals and no review yet. | Read-only. |
 
@@ -50,9 +51,11 @@ Examples, each with the `workspace_id` from `workspace_list`:
 
 - "How much did I focus last week?" → `focus_calendar_list` with `from_date: "2026-12-07"`, `to_date: "2026-12-13"`.
 - "Add a goal to write four posts this week" → `goal_create` with `period_type: "week"`, `title: "Write posts"`, `target_value: 4`, `unit: "posts"`.
+- "I reached B1 in German" → find the goal with `goals_list`, then `goal_add_progress` with `stage: "B1"`.
 - "I finished one post" → find the goal with `goals_list`, then `goal_add_progress` with its `goal_id` and `amount: 1`.
+- "I finished the grammar part of my English goal" → find the goal with `goals_list`, then `goal_check_item` with `item: "Grammar"`.
 
-Weeks start on Monday. Completing a review and everything about the Supabase backup stay in the app and have no MCP tools. These tools always read and write local data.
+Weeks start on Monday. Completing a review and everything about the Supabase backup stay in the app and have no MCP tools. These tools always read and write local data; goal changes then sync to Supabase like changes made in the app.
 
 Todoist priority values map as follows: API `4` = P1 Urgent, `3` = P2 High, `2` = P3 Medium, `1` = P4 Normal. Do not invent IDs, project names, or labels; discover them first. These tools use the Todoist task due date and do not create deadlines or reminders.
 

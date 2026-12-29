@@ -44,7 +44,7 @@ export function SupabaseSyncCard() {
   }
 
   const syncing = status?.state === 'syncing'
-  return <SettingsSection id={SYNC_SETTINGS_ID} title="Backup and sync" description="Copies your Dayplan data to your own Supabase project" badge={<StatusPill on={configured && status?.state !== 'error' && status?.state !== 'needs_confirmation'} onLabel="Connected" offLabel={configured ? 'Needs attention' : 'Not connected'} />}>
+  return <SettingsSection id={SYNC_SETTINGS_ID} title="Backup and sync" description="Goals sync both ways with your own Supabase project. Everything else is copied there." badge={<StatusPill on={configured && status?.state !== 'error' && status?.state !== 'needs_confirmation'} onLabel="Connected" offLabel={configured ? 'Needs attention' : 'Not connected'} />}>
     {(!configured || replacing) && <ConnectionForm
       replacing={configured}
       onCancel={() => setReplacing(false)}
@@ -70,6 +70,7 @@ export function SupabaseSyncCard() {
         </SettingsRow>
         {status?.state === 'error' && status.error && <div className="px-5 py-3"><Notice tone="error" className="items-center justify-between"><span>{status.error.message}</span><Button size="sm" variant="outline" className="shrink-0" disabled={busy !== null} onClick={() => void syncNow()}>Try again</Button></Notice></div>}
         {status && status.lastRun !== null && status.lastRun.conflicts > 0 && <div className="px-5 py-3"><Notice tone="warning">{status.lastRun.conflicts === 1 ? '1 record is' : `${status.lastRun.conflicts} records are`} newer in Supabase and {status.lastRun.conflicts === 1 ? 'was' : 'were'} left alone. Check differences to see which.</Notice></div>}
+        {status && status.lastRun !== null && status.lastRun.unreadableGoals > 0 && <div className="px-5 py-3"><Notice tone="warning">{status.lastRun.unreadableGoals === 1 ? '1 goal record' : `${status.lastRun.unreadableGoals} goal records`} in Supabase can’t be used, for example because a date or number is wrong. Fix {status.lastRun.unreadableGoals === 1 ? 'it' : 'them'} there, then sync again.</Notice></div>}
       </>}
       {status?.state !== 'needs_confirmation' && <div className="flex flex-wrap items-center gap-2 px-5 py-3">
         <Button size="sm" variant="outline" disabled={syncing} onClick={() => setComparing(true)}><GitCompare size={13} />Check differences</Button>

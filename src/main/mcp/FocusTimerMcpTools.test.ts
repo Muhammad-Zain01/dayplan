@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { McpServer } from '@modelcontextprotocol/server'
+import { registerTools } from '../testing/toolHarness'
 import { FocusTimerMcpTools } from './FocusTimerMcpTools'
 
 type ToolResult = { content: Array<{ type: string; text: string }>; isError?: boolean; structuredContent?: Record<string, unknown> }
@@ -24,6 +25,17 @@ describe('FocusTimerMcpTools', () => {
     ])
   })
 
+  it('validates optional activity data and supports 90-day reports', () => {
+    const harness = createHarness()
+    const tools = registerTools(new FocusTimerMcpTools(harness.timer as never, harness.dashboard as never, harness.workspaceService as never))
+    const input = { workspace_id: WORKSPACE_ID, duration_minutes: 20, activity: 'Review', task_id: 'task_1' }
+    const start = tools.get('focus_timer_start_focus')?.config.inputSchema
+    expect(start?.safeParse(input).success).toBe(true)
+    expect(start?.safeParse({ ...input, activity: 'a'.repeat(201) }).success).toBe(false)
+    expect(start?.safeParse({ ...input, workspace_id: undefined }).success).toBe(false)
+    expect(tools.get('focus_get_daily_stats')?.config.inputSchema.safeParse({workspace_id: WORKSPACE_ID, days: 90}).success).toBe(true)
+  })
+
   it('serves daily statistics', async () => {
     const harness = createHarness()
     new FocusTimerMcpTools(harness.timer as never, harness.dashboard as never, harness.workspaceService as never).register(harness.server)
@@ -38,9 +50,9 @@ describe('FocusTimerMcpTools', () => {
     const harness = createHarness()
     new FocusTimerMcpTools(harness.timer as never, harness.dashboard as never, harness.workspaceService as never).register(harness.server)
 
-    const result = await harness.handlers.get('focus_timer_start_focus')?.({ workspace_id: WORKSPACE_ID, duration_minutes: 30 })
+    const result = await harness.handlers.get('focus_timer_start_focus')?.({ workspace_id: WORKSPACE_ID, duration_minutes: 30, activity: 'Planning', task_id: 't1' })
 
-    expect(harness.timer.startFocus).toHaveBeenCalledWith(WORKSPACE_ID, 30)
+    expect(harness.timer.startFocus).toHaveBeenCalledWith(WORKSPACE_ID, 30, 'Planning', 't1')
     expect(result?.structuredContent).toMatchObject({ status: 'running', targetSeconds: 3600 })
   })
 
@@ -55,7 +67,7 @@ describe('FocusTimerMcpTools', () => {
     await harness.handlers.get('focus_timer_resume')?.({ workspace_id: WORKSPACE_ID })
     await harness.handlers.get('focus_timer_end')?.({ workspace_id: WORKSPACE_ID })
 
-    expect(harness.timer.startFocus).toHaveBeenCalledWith(WORKSPACE_ID, 45)
+    expect(harness.timer.startFocus).toHaveBeenCalledWith(WORKSPACE_ID, 45, undefined, undefined)
     expect(harness.timer.startBreak).toHaveBeenCalledWith(WORKSPACE_ID, 17)
     expect(harness.timer.setRemainingMinutes).toHaveBeenCalledWith(WORKSPACE_ID, 12)
   })

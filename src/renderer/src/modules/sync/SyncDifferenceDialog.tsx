@@ -23,7 +23,7 @@ const CATEGORIES: ReadonlyArray<{ id: DifferenceCategory; label: string; problem
   { id: 'waiting', label: 'Waiting', note: 'Waiting records upload with the next sync.' },
   { id: 'missing', label: 'Missing', problem: true, note: 'Missing records are only on this computer.' },
   { id: 'older', label: 'Older', problem: true, note: 'Older records have a newer version on this computer.' },
-  { id: 'newer', label: 'Newer', note: 'Newer records were changed in Supabase outside Dayplan. Dayplan leaves them alone.' },
+  { id: 'newer', label: 'Newer', note: 'Newer records were changed in Supabase. Goals come in with the next sync; other records are left alone.' },
   { id: 'only_remote', label: 'Extra', note: 'Extra records exist only in Supabase. Dayplan leaves them alone.' },
 ]
 
